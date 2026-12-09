@@ -3949,6 +3949,7 @@ local CONFIG = {
 	WalkMaxRatio = 0.25,     -- ate 25% da sua velocidade maxima = Walk; acima disso = Run
 	-- dano em NPCs (nunca em jogadores): M1, M1 do dash, M1 no ar (3o soco) e Black Flash
 	Damage = true,
+	NpcDamageMult = 1,       -- multiplicador de dano nos NPCs (1 = normal, 2 = dobro, 0.5 = metade; 100 = mata em 1 hit)
 	DamageValues = { M1 = 10, DashM1 = 18, AirM1 = 25 },
 	DomainDuration = 19, DomainRadius = 40, DomainPullRange = 70, DomainHitsPerSec = 6, DomainDamage = 20 / 6, DomainCooldown = 25,
 	DomainShatterAt = 17, DomainShrineAt = 4.5, DomainShrineRise = 7, DomainBlack = true, DomainSlashScale = 0.6,
@@ -24984,6 +24985,7 @@ local function slamNpc(model, hum, mroot, push, dead)
 end
 
 local function damageNpc(model, hum, mroot, root, dmg, kind, punchIdx)
+	if dmg then dmg = dmg * (CONFIG.NpcDamageMult or 1) end -- damage multiplier for NPCs
 	if state.hitStop then
 		state.hitStop(kind == "BlackFlash" and 0.1 or ((kind == "AirM1" or punchIdx == 4) and 0.085 or 0.05))
 	end
@@ -25087,6 +25089,7 @@ state.purpleCut = function(model, dir) -- Hollow Purple on an NPC: head, torso a
 	end
 end
 state.hurtNpc = function(model, hum, mroot, dmg)
+	if dmg then dmg = dmg * (CONFIG.NpcDamageMult or 1) end -- damage multiplier for NPCs
 	if not hum or not hum.Parent or not dmg or dmg <= 0 then return false end
 	if CONFIG.OwnershipTrick then
 		ownershipUntil = math.max(ownershipUntil, os.clock() + 4)
