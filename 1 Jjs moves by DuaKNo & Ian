@@ -23532,6 +23532,16 @@ local state = {
 	vaultLockedUntil = 0,
 	vaultIndex = 1,
 }
+state.castOnEquip = function(tool, fn) -- v2: tap the tool (mobile) / press its number (PC) = cast it right away, then it goes back to the backpack
+	tool.Equipped:Connect(function()
+		task.defer(function()
+			local c = lp.Character
+			local h = c and c:FindFirstChildOfClass("Humanoid")
+			if h then pcall(function() h:UnequipTools() end) end
+		end)
+		pcall(fn)
+	end)
+end
 state.savedAnimator = setmetatable({}, { __mode = "k" }) -- humanoid -> Animator original
 
 -- registro de CanCollide: quando 2 efeitos (Crush / Rush / Fuga) pegam o mesmo personagem ao mesmo tempo,
@@ -27982,7 +27992,7 @@ do
 			tool.RequiresHandle = false
 			tool.CanBeDropped = false
 			tool.ToolTip = "Malevolent Shrine"
-			tool.Activated:Connect(function() cast(ult) end)
+			state.castOnEquip(tool, function() cast(ult) end)
 			ult.shrineTool = tool
 			task.spawn(function()
 				local bp = lp:WaitForChild("Backpack", 10)
@@ -27998,7 +28008,7 @@ do
 		tool.RequiresHandle = false
 		tool.CanBeDropped = false
 		tool.ToolTip = "Rush"
-		tool.Activated:Connect(function() state.rushRun() end)
+		state.castOnEquip(tool, function() state.rushRun() end)
 		ult.rushTool = tool
 		task.spawn(function()
 			local bp = lp:WaitForChild("Backpack", 10)
@@ -28012,7 +28022,7 @@ do
 		tool.RequiresHandle = false
 		tool.CanBeDropped = false
 		tool.ToolTip = "Open(fuga)"
-		tool.Activated:Connect(fuga)
+		state.castOnEquip(tool, fuga)
 		ult.fugaTool = tool
 		task.spawn(function()
 			local bp = lp:WaitForChild("Backpack", 10)
@@ -28477,7 +28487,7 @@ local function makeCrushTool()
 	tool.RequiresHandle = false
 	tool.CanBeDropped = false
 	tool.ToolTip = "Crushing Blow - grab and slam (cooldown " .. CONFIG.CrushCooldown .. "s)"
-	tool.Activated:Connect(function() crushingBlow() end)
+	state.castOnEquip(tool, function() crushingBlow() end)
 	crushTool = tool
 	task.spawn(function()
 		local bp = lp:WaitForChild("Backpack", 10)
@@ -28490,7 +28500,7 @@ local function makeManjiTool()
 	tool.RequiresHandle = false
 	tool.CanBeDropped = false
 	tool.ToolTip = "Manji Kick - counter (cooldown " .. CONFIG.ManjiCooldown .. "s)"
-	tool.Activated:Connect(function() manjiKick() end)
+	state.castOnEquip(tool, function() manjiKick() end)
 	manjiTool = tool
 	task.spawn(function()
 		local bp = lp:WaitForChild("Backpack", 10)
@@ -28503,7 +28513,7 @@ local function makeCursedTool()
 	tool.RequiresHandle = false
 	tool.CanBeDropped = false
 	tool.ToolTip = "Cursed Strikes (cooldown " .. CONFIG.CursedCooldown .. "s)"
-	tool.Activated:Connect(function() cursedStrikes() end)
+	state.castOnEquip(tool, function() cursedStrikes() end)
 	CS.tool = tool
 	task.spawn(function()
 		local bp = lp:WaitForChild("Backpack", 10)
@@ -28517,7 +28527,7 @@ local function makeFlashTool()
 	tool.RequiresHandle = false
 	tool.CanBeDropped = false
 	tool.ToolTip = "Black Flash (cooldown " .. CONFIG.BlackFlashCooldown .. "s)"
-	tool.Activated:Connect(function() blackFlash() end)
+	state.castOnEquip(tool, function() blackFlash() end)
 	flashTool = tool
 	task.spawn(function()
 		local bp = lp:WaitForChild("Backpack", 10)
@@ -28644,7 +28654,7 @@ local function setControls(on)
 	if on then
 		if not controlsOn then
 			controlsOn = true
-			ContextActionService:BindAction(ACTION_M1, onM1, false, Enum.UserInputType.MouseButton2) -- PC: botao direito
+			ContextActionService:BindAction(ACTION_M1, onM1, false, Enum.UserInputType.MouseButton1) -- PC: left mouse button = M1 (abilities are cast by equipping the tool, so a tool never eats the click)
 			ContextActionService:BindAction(ACTION_DASH, onDash, false, Enum.KeyCode.Q)
 			ContextActionService:BindAction(ACTION_STOP, onStop, false, Enum.KeyCode.X) -- cancela tudo (so PC)
 			ContextActionService:BindAction(ACTION_BLOCK, onBlock, false, Enum.KeyCode.F)
@@ -29918,7 +29928,7 @@ local PG = { grab = nil }
 	-- v2: visuals of the OTHER movesets live in a shared module (one file for every moveset). Change MODULE_URL if you move it.
 	-- If it cannot load, this script still works normally, it just will not show the other movesets' code-built effects.
 	do
-		local MODULE_URL = "https://raw.githubusercontent.com/GGSOZI/Jjs-gojo-DuaKNo/main/Moveset_Visuals.lua"
+		local MODULE_URL = "https://raw.githubusercontent.com/GGSOZI/sync-combat-by-DuaKNo/main/Moveset_Visuals.lua"
 		local okM, modFn = pcall(function() return loadstring(game:HttpGet(MODULE_URL))() end)
 		if okM and type(modFn) == "function" then
 			local okI, errI = pcall(modFn, { CONFIG = CONFIG, state = state, PVP = PVP, lp = lp, Players = Players, RunService = RunService, Debris = Debris,

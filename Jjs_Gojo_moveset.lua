@@ -23571,6 +23571,16 @@ local state = {
 	vaultLockedUntil = 0,
 	vaultIndex = 1,
 }
+state.castOnEquip = function(tool, fn) -- v2: tap the tool (mobile) / press its number (PC) = cast it right away, then it goes back to the backpack
+	tool.Equipped:Connect(function()
+		task.defer(function()
+			local c = lp.Character
+			local h = c and c:FindFirstChildOfClass("Humanoid")
+			if h then pcall(function() h:UnequipTools() end) end
+		end)
+		pcall(fn)
+	end)
+end
 state.savedAnimator = setmetatable({}, { __mode = "k" }) -- humanoid -> Animator original
 
 -- registro de CanCollide: quando 2 efeitos (Crush / Rush / Fuga) pegam o mesmo personagem ao mesmo tempo,
@@ -26545,7 +26555,7 @@ local gojo = { tools = {}, on = false }
 
 	---------------------------------------------------------------------
 	-- SPECIAL + ULT (Six Eyes awakening)
-	--   Special (E / button): costs 5% of the ult bar, needs an NPC within 30 studs, teleports you in front of it.
+	--   Special (R / button): costs 5% of the ult bar, needs an NPC within 30 studs, teleports you in front of it.
 	--   G with a full bar: ult anim (blindfold off) -> awakened: the bar drains and your 4 moves become
 	--   Lapse: Blue MAX / Reversal: Red MAX / Hollow Purple.
 	--   Red MAX into a Blue MAX orb = Unlimited Purple (nuke) and uses the whole awaken bar.
@@ -27575,8 +27585,8 @@ local gojo = { tools = {}, on = false }
 		tool.Name = def.label
 		tool.RequiresHandle = false
 		tool.CanBeDropped = false
-		tool.ToolTip = def.label .. " [" .. GCFG.Keys[key].Name .. "]"
-		tool.Activated:Connect(function() cast(key) end)
+		tool.ToolTip = def.label .. " (tap it / press its number)"
+		state.castOnEquip(tool, function() cast(key) end)
 		return tool
 	end
 	function gojo.setTools(on)
@@ -27629,12 +27639,7 @@ local gojo = { tools = {}, on = false }
 			end
 		end
 	end))
-	track(UIS.InputBegan:Connect(function(input, gp)
-		if gp or not gojo.on then return end
-		for _, key in ipairs(toolSet()) do
-			if input.KeyCode == GCFG.Keys[key] then cast(key) end
-		end
-	end))
+	-- v2: no letter hotkeys for the abilities (Z/C/V/B removed): tap the tool on mobile / press its number on PC
 
 	---------------------------------------------------------------------
 	-- dummy NPC (R6, built here, only you see it)
@@ -28909,11 +28914,11 @@ local function setControls(on)
 	if on then
 		if not controlsOn then
 			controlsOn = true
-			ContextActionService:BindAction(ACTION_M1, onM1, false, Enum.UserInputType.MouseButton2) -- PC: botao direito
+			ContextActionService:BindAction(ACTION_M1, onM1, false, Enum.UserInputType.MouseButton1) -- PC: left mouse button = M1 (abilities are cast by equipping the tool, so a tool never eats the click)
 			ContextActionService:BindAction(ACTION_DASH, onDash, false, Enum.KeyCode.Q)
 			ContextActionService:BindAction(ACTION_STOP, onStop, false, Enum.KeyCode.X) -- cancela tudo (so PC)
 			ContextActionService:BindAction(ACTION_BLOCK, onBlock, false, Enum.KeyCode.F)
-			ContextActionService:BindAction(ACTION_SPECIAL, onSpecial, false, Enum.KeyCode.E) -- Special
+			ContextActionService:BindAction(ACTION_SPECIAL, onSpecial, false, Enum.KeyCode.R) -- Special
 			layoutToken += 1
 			local tok = layoutToken
 			task.spawn(function()
@@ -29926,7 +29931,7 @@ local PG = { grab = nil }
 	-- v2: visuals of the OTHER movesets live in a shared module (one file for every moveset). Change MODULE_URL if you move it.
 	-- If it cannot load, this script still works normally, it just will not show the other movesets' code-built effects.
 	do
-		local MODULE_URL = "https://raw.githubusercontent.com/GGSOZI/Jjs-gojo-DuaKNo/main/Moveset_Visuals.lua"
+		local MODULE_URL = "https://raw.githubusercontent.com/GGSOZI/sync-combat-by-DuaKNo/main/Moveset_Visuals.lua"
 		local okM, modFn = pcall(function() return loadstring(game:HttpGet(MODULE_URL))() end)
 		if okM and type(modFn) == "function" then
 			local okI, errI = pcall(modFn, { CONFIG = CONFIG, state = state, PVP = PVP, lp = lp, Players = Players, RunService = RunService, Debris = Debris,
