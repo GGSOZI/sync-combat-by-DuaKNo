@@ -1,2 +1,2 @@
-# Jjs-gojo-DuaKNo
-Jjs gojo by duakno 
+# Sync combat by DuaKNo
+
