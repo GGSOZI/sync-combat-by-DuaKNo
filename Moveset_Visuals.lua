@@ -11,6 +11,49 @@ return function(E)
 	local ANIMS, kickCamera, groundBurst = E.ANIMS, E.kickCamera, E.groundBurst
 
 	-- =====================================================================
+	-- MOVESET PACKAGES (v3): ADD A NEW MOVESET HERE, NO OTHER SCRIPT NEEDS EDITING
+	--   1. Write your moveset script (it loads this module like the others).
+	--   2. Make a package file Moveset_<Name>.lua (same shape as Moveset_Gojo.lua): it fills a local ANIMS table,
+	--      calls E.addAnims(ANIMS) and E.reg.add({ prefix = "<Name>", zones = {...}, events = {...} }).
+	--   3. Add ONE line to PACKAGES below (probe = the name of one of its animations) and upload both files.
+	-- Every script downloads the packages it does not already have (probe anim missing), so all movesets see each other.
+	-- =====================================================================
+	local BASE = "https://raw.githubusercontent.com/GGSOZI/sync-combat-by-DuaKNo/main/"
+	local PACKAGES = {
+		{ name = "Gojo", probe = "GojoBlueMax", url = BASE .. "Moveset_Gojo.lua" },
+		{ name = "Yuji", probe = "YujiBlackFlash", url = BASE .. "Moveset_Yuji.lua" },
+		-- { name = "Hakari", probe = "HakariRush", url = BASE .. "Moveset_Hakari.lua" },
+	}
+	E.reg = state.reg
+	E.addAnims = function(t) -- adds only the animations the script does not have yet, and prepares them like the scripts do
+		for name, a in pairs(t) do
+			if ANIMS[name] == nil and type(a) == "table" and a.frames then
+				local times, joints, tt = {}, {}, 0
+				for i, frame in ipairs(a.frames) do
+					tt += frame.dt
+					times[i] = tt
+					for jn in pairs(frame.j) do joints[jn] = true end
+				end
+				a.times, a.joints, a.total = times, joints, tt
+				ANIMS[name] = a
+			end
+		end
+	end
+	if state.reg then
+		for _, pk in ipairs(PACKAGES) do
+			if pk.name ~= (E.isGojo and "Gojo" or "Yuji") and ANIMS[pk.probe] == nil then
+				local okP, fnP = pcall(function() return loadstring(game:HttpGet(pk.url))() end)
+				if okP and type(fnP) == "function" then
+					local okR, errR = pcall(fnP, E)
+					if not okR then warn("[Moveset_Visuals] package " .. pk.name .. " failed: " .. tostring(errR)) end
+				else
+					warn("[Moveset_Visuals] package " .. pk.name .. " not loaded")
+				end
+			end
+		end
+	end
+
+	-- =====================================================================
 	-- ULT VISIBILITY (v2)
 	--   * Yuji's ult is replayed here: aura, Open(fuga) beam + black body, Malevolent Shrine domain.
 	--   * The domain dome is seen by everybody, but the WORLD only turns black for the one who is really INSIDE of it.
