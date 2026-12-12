@@ -4045,12 +4045,8 @@ local CONFIG = {
 	CursedUltMax = 1.6,
 	BlackFlashUltGain = 10,  -- no momento do Black Flash (hit)
 	ManjiUltGain = 3,        -- so quando o Manji Kick chuta (contra-ataque)
-	UltGainMult = 1.6,       -- v2: multiplica TODO ganho da barra (1 = antigo, 2 = o dobro)
-	UltPassivePerSec = 0.5,  -- v2: % da barra por segundo enquanto tem NPC ou jogador perto (0 = desliga)
-	UltPassiveRange = 60,    -- v2: distancia pra contar como "em combate"
-	UltCastGain = 3,         -- v2: % que ganha so de USAR uma habilidade (acertando ainda ganha o resto)
+	UltGainMult = 1,         -- multiplica TODO ganho da barra (1 = valores exatos abaixo)
 	UltReadyPing = true,     -- v2: som + aviso quando a barra enche
-	UltMarkers = true,       -- v2: contorno + nome em cima de quem esta de ult (voce ve os outros e eles veem voce)
 	DomainViewRange = 120,   -- v2: ate onde voce ve/ouve o domain de outro jogador (o mundo so escurece pra quem esta DENTRO)
 	FugaDamagePct = 0.7,     -- Open(fuga) tira 70% da vida maxima do NPC
 	-- Rush (tool da ult)
@@ -25015,7 +25011,7 @@ local function damageNpc(model, hum, mroot, root, dmg, kind, punchIdx)
 		elseif kind == "AirM1" then
 			state.ultGain(2)
 		elseif punchIdx then
-			state.ultGain(punchIdx >= 3 and (1.5 + math.random() * 0.5) or (1 + math.random() * 0.5))
+			state.ultGain(punchIdx >= 3 and 1.40 or 1.05)
 		else
 			state.ultGain(1)
 		end
@@ -25825,7 +25821,9 @@ local gojo = { tools = {}, on = false }
 		Cooldown = { RapidPunches = 7.5, TwoFoldKick = 7.5, ReversalRed = 7.5, LapseBlue = 7.5 },
 		Keys = { RapidPunches = Enum.KeyCode.Z, TwoFoldKick = Enum.KeyCode.C, ReversalRed = Enum.KeyCode.V, LapseBlue = Enum.KeyCode.B,
 			BlueMax = Enum.KeyCode.Z, RedMax = Enum.KeyCode.C, HollowPurple = Enum.KeyCode.V },
-		UltGain = { RapidPunches = 12, TwoFoldKick = 10, ReversalRed = 14, LapseBlue = 14 }, -- bar % when the move lands (NPC or player); x CONFIG.UltGainMult
+		UltGain = { RapidPunches = 12, TwoFoldKick = 10, ReversalRed = 14, LapseBlue = 14 }, -- fallback (not used by the moves below)
+		UltGainHit = { RapidPunches = 1, TwoFoldKick = 5 }, -- bar % PER HIT / per kick
+		UltGainRange = { ReversalRed = { 5, 10 }, LapseBlue = { 5, 10 } }, -- bar % per landing: random between the two numbers
 		DummyHealth = 100000,
 		Net = { StunTime = 1.5 }, -- online runs on the PvP system (CONFIG.PvpUrl / PvpRoom)
 		Ult = {
@@ -26147,7 +26145,7 @@ local gojo = { tools = {}, on = false }
 		end
 		kickCamera(1.2)
 		local list = npcsNear(pos, cfg.range or 16)
-		if #list > 0 and state.ultGain then state.ultGain(GCFG.UltGain.ReversalRed or 10) end
+		if #list > 0 and state.ultGain then state.ultGain(GCFG.UltGainRange.ReversalRed[1] + math.random() * (GCFG.UltGainRange.ReversalRed[2] - GCFG.UltGainRange.ReversalRed[1])) end
 		for _, n in ipairs(list) do
 			local model, nh, mroot = n[1], n[2], n[3]
 			boostFor(6)
@@ -26335,7 +26333,16 @@ local gojo = { tools = {}, on = false }
 				playNpcAnim(model, "NpcHit" .. n)
 			elseif e.mode == "dmg" then
 				if real and not Players:GetPlayerFromCharacter(model) then state.hurtNpc(model, nh, mroot, e.arg or 0) end
-				if state.ultGain and dmgCount > 0 then state.ultGain((GCFG.UltGain[key] or 5) / dmgCount) end
+				if state.ultGain and dmgCount > 0 then
+					local per, rng = GCFG.UltGainHit[key], GCFG.UltGainRange[key]
+					if per then
+						state.ultGain(per)
+					elseif rng then
+						state.ultGain((rng[1] + math.random() * (rng[2] - rng[1])) / dmgCount)
+					else
+						state.ultGain((GCFG.UltGain[key] or 5) / dmgCount)
+					end
+				end
 			elseif e.mode == "shake" then
 				kickCamera(e.arg or 1)
 			elseif e.mode == "free" then
@@ -26421,7 +26428,6 @@ local gojo = { tools = {}, on = false }
 		if not anim then return end
 
 		def.lockedUntil = now + (GCFG.Cooldown[key] or 5)
-		if state.ultGain and (CONFIG.UltCastGain or 0) > 0 then state.ultGain(CONFIG.UltCastGain) end -- v2: using it already charges the bar a bit
 		overlay.blocking = false
 		boostFor(6)
 		stopVault()
@@ -27504,8 +27510,8 @@ local gojo = { tools = {}, on = false }
 	-- ---------- receive: the animation + recorded effects already arrive through the normal anim sync ----------
 	local ZONES = { -- normal moves: who gets stunned (a line in front of the caster)
 		BlueMax = { delay = 0.5, len = 45, rad = 14, kb = 0.3, hit = 1, pull = true, pullDist = 8 },
-		RedMax = { delay = 0.4, len = 160, rad = 8, kb = 3.5, hit = 4 },
-		HollowPurple = { delay = 0.2, speed = 190, len = 380, rad = 9, kb = 4.5, hit = 4 },
+		RedMax = { delay = 0.95, len = 160, rad = 8, kb = 3.5, hit = 4 }, -- the beam is shot ~0.9s into the move
+		HollowPurple = { delay = 2.69, speed = 190, startDist = 25, len = 380, rad = 9, kb = 4.5, hit = 4 }, -- the orb is launched 2.69s in, from 25 studs ahead
 		RapidPunches = { delay = 0.5, len = 22, rad = 7, kb = 0.6, hit = 2 },
 		TwoFoldKick = { delay = 0.35, len = 9, rad = 6, kb = 1.1, hit = 3 },
 		ReversalRed = { delay = 0.9, len = 40, rad = 13, kb = 2.2, hit = 4 },
@@ -27552,7 +27558,7 @@ local gojo = { tools = {}, on = false }
 				local dly = z.delay
 				do
 					local r0 = (select(3, getRig())) or (lp.Character and bodyOf(lp.Character))
-					if z.speed and r0 then dly = dly + (r0.Position - a).Magnitude / z.speed end -- projectile: arrives later
+					if z.speed and r0 then dly = dly + math.max((r0.Position - a).Magnitude - (z.startDist or 0), 0) / z.speed end -- projectile: arrives later
 				end
 				task.delay(dly, function()
 					local mr = (select(3, getRig())) or (lp.Character and bodyOf(lp.Character))
@@ -28371,10 +28377,6 @@ do
 			ult.shown = ult.shown + (ult.charge - ult.shown) * math.min(1, (dt or 0.016) * 10)
 			if math.abs(ult.charge - ult.shown) < 0.05 then ult.shown = ult.charge end
 			ui.fill.Size = UDim2.new(math.clamp(ult.shown / 100, 0, 1), 0, 1, 0)
-			if ui.title and ui.title.Parent then -- v2: percent next to the name
-				local txt = CONFIG.UltName .. "  " .. math.floor(ult.shown + 0.5) .. "%"
-				if ui.title.Text ~= txt then ui.title.Text = txt end
-			end
 			local ready = ult.charge >= 99.99 and ult.shown >= 99.5 and not state.ultOn
 			if ready and not ult.pinged then -- v2: ping once when it fills
 				ult.pinged = true
@@ -28401,38 +28403,6 @@ do
 			if gp then return end
 			if input.KeyCode == CONFIG.UltKey or input.KeyCode == Enum.KeyCode.DPadRight then tryActivate() end
 		end)
-
-		-- v2: passive charge while there is an NPC / player close (fighting). Not while awakened (the bar is the timer).
-		do
-			local near, nextScan = false, 0
-			conns[#conns + 1] = RunService.Heartbeat:Connect(function(dt)
-				local rate = CONFIG.UltPassivePerSec or 0
-				if rate <= 0 or state.ultOn or ult.charge >= 99.99 then return end
-				local now = os.clock()
-				if now >= nextScan then
-					nextScan = now + 0.5
-					near = false
-					local root = lp.Character and bodyOf(lp.Character)
-					if root then
-						if PVP.near and PVP.near() then
-							near = true
-						else
-							local R = CONFIG.UltPassiveRange or 60
-							for h in pairs(npcHums) do
-								if h.Parent and h.Health > 0 then
-									local m = h.Parent
-									if m:IsA("Model") and m ~= lp.Character and not Players:GetPlayerFromCharacter(m) then
-										local mr = bodyOf(m)
-										if mr and (mr.Position - root.Position).Magnitude <= R then near = true break end
-									end
-								end
-							end
-						end
-					end
-				end
-				if near then ult.charge = math.min(100, ult.charge + rate * (dt or 0.016)) end
-			end)
-		end
 
 		-- numbers centered on the top edge of each hotbar slot (1 2 3 4 ...)
 		numGui = Instance.new("ScreenGui")
@@ -29374,7 +29344,7 @@ end
 			elseif ev.kind == "AirM1" then
 				state.ultGain(2)
 			elseif ev.idx then
-				state.ultGain(ev.idx >= 3 and (1.5 + math.random() * 0.5) or (1 + math.random() * 0.5))
+				state.ultGain(ev.idx >= 3 and 1.40 or 1.05)
 			else
 				state.ultGain(1)
 			end

@@ -29773,8 +29773,8 @@ local PG = { grab = nil }
 		ReversalRed = { delay = 0.9, len = 40, rad = 13, kb = 2.2, hit = 4 },
 		LapseBlue = { delay = 0.7, len = 14, rad = 10, kb = 0.3, hit = 1, pull = true, pullDist = 6 },
 		BlueMax = { delay = 0.5, len = 45, rad = 14, kb = 0.3, hit = 1, pull = true, pullDist = 8 },
-		RedMax = { delay = 0.4, len = 160, rad = 8, kb = 3.5, hit = 4 },
-		HollowPurple = { delay = 0.2, speed = 190, len = 380, rad = 9, kb = 4.5, hit = 4 },
+		RedMax = { delay = 0.95, len = 160, rad = 8, kb = 3.5, hit = 4 }, -- the beam is shot ~0.9s into the move
+		HollowPurple = { delay = 2.69, speed = 190, startDist = 25, len = 380, rad = 9, kb = 4.5, hit = 4 }, -- the orb is launched 2.69s in, from 25 studs ahead
 	} }
 	state.reg.anim = function(name)
 		if type(name) ~= "string" then return nil end
@@ -29843,7 +29843,7 @@ local PG = { grab = nil }
 		local zz = setmetatable({ look = Vector3.new(ev.lx or 0, 0, ev.lz or 0) }, { __index = z })
 		local dly = z.delay
 		local _, _, r0 = myRig()
-		if z.speed and r0 then dly = dly + (r0.Position - a).Magnitude / z.speed end -- projectile: arrives later
+		if z.speed and r0 then dly = dly + math.max((r0.Position - a).Magnitude - (z.startDist or 0), 0) / z.speed end -- projectile: arrives later
 		task.delay(dly, function()
 			local _, _, mr = myRig()
 			if mr and PG.segDist(mr.Position, a, b) <= z.rad then PG.knock(a, zz) end
