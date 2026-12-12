@@ -1,4 +1,7 @@
 -- Gojo moveset for Jjs (NPCs). Sprint run, Six Eyes bar, 4 Gojo abilities, NPC panel + dummy.
+-- v2: Six Eyes bar fills much faster (gain multiplier + passive charge + gain on cast), "ready" ping + % label,
+--     you can SEE the Yuji ult (aura, Open beam + black body, Malevolent Shrine dome - the world only turns black
+--     for who is inside it), "ult on" marker above players in their ult, missing state.blacken fixed.
 
 -- Gojo moveset | M1 combo (4 socos novos), Q dash, R cancela tudo, run anim, pulo/queda/pouso, botoes mobile (ContextActionService)
 --
@@ -4042,6 +4045,13 @@ local CONFIG = {
 	CursedUltMax = 1.6,
 	BlackFlashUltGain = 10,  -- no momento do Black Flash (hit)
 	ManjiUltGain = 3,        -- so quando o Manji Kick chuta (contra-ataque)
+	UltGainMult = 1.6,       -- v2: multiplica TODO ganho da barra (1 = antigo, 2 = o dobro)
+	UltPassivePerSec = 0.5,  -- v2: % da barra por segundo enquanto tem NPC ou jogador perto (0 = desliga)
+	UltPassiveRange = 60,    -- v2: distancia pra contar como "em combate"
+	UltCastGain = 3,         -- v2: % que ganha so de USAR uma habilidade (acertando ainda ganha o resto)
+	UltReadyPing = true,     -- v2: som + aviso quando a barra enche
+	UltMarkers = true,       -- v2: contorno + nome em cima de quem esta de ult (voce ve os outros e eles veem voce)
+	DomainViewRange = 120,   -- v2: ate onde voce ve/ouve o domain de outro jogador (o mundo so escurece pra quem esta DENTRO)
 	FugaDamagePct = 0.7,     -- Open(fuga) tira 70% da vida maxima do NPC
 	-- Rush (tool da ult)
 	RushCooldown = 6,
@@ -25805,7 +25815,7 @@ local gojo = { tools = {}, on = false }
 		Cooldown = { RapidPunches = 7.5, TwoFoldKick = 7.5, ReversalRed = 7.5, LapseBlue = 7.5 },
 		Keys = { RapidPunches = Enum.KeyCode.Z, TwoFoldKick = Enum.KeyCode.C, ReversalRed = Enum.KeyCode.V, LapseBlue = Enum.KeyCode.B,
 			BlueMax = Enum.KeyCode.Z, RedMax = Enum.KeyCode.C, HollowPurple = Enum.KeyCode.V },
-		UltGain = { RapidPunches = 8, TwoFoldKick = 6, ReversalRed = 10, LapseBlue = 10 }, -- bar % when the move lands on an NPC
+		UltGain = { RapidPunches = 12, TwoFoldKick = 10, ReversalRed = 14, LapseBlue = 14 }, -- bar % when the move lands (NPC or player); x CONFIG.UltGainMult
 		DummyHealth = 100000,
 		Net = { StunTime = 1.5 }, -- online runs on the PvP system (CONFIG.PvpUrl / PvpRoom)
 		Ult = {
@@ -26401,6 +26411,7 @@ local gojo = { tools = {}, on = false }
 		if not anim then return end
 
 		def.lockedUntil = now + (GCFG.Cooldown[key] or 5)
+		if state.ultGain and (CONFIG.UltCastGain or 0) > 0 then state.ultGain(CONFIG.UltCastGain) end -- v2: using it already charges the bar a bit
 		overlay.blocking = false
 		boostFor(6)
 		stopVault()
@@ -26586,6 +26597,7 @@ local gojo = { tools = {}, on = false }
 		if gojo.awake then return end
 		gojo.awake = true
 		state.ultOn = true
+		if PVP.ultState then pcall(PVP.ultState, true, CONFIG.UltName, U.AwakenTime) end -- v2: the others see the "Six Eyes" marker
 		awakeUntil = os.clock() + U.AwakenTime
 		if gojo.on then gojo.setTools(true) end
 		if awakeConn then awakeConn:Disconnect() end
@@ -26600,6 +26612,7 @@ local gojo = { tools = {}, on = false }
 		if not gojo.awake then return end
 		gojo.awake = false
 		state.ultOn = false
+		if PVP.ultState then pcall(PVP.ultState, false, CONFIG.UltName) end
 		if awakeConn then awakeConn:Disconnect() awakeConn = nil end
 		if state.ultSet then state.ultSet(0) end
 		if gojo.on then gojo.setTools(true) end
@@ -28311,7 +28324,8 @@ do
 	api.onActivate = function() return gojo.awaken() end -- G with a full bar: ult anim -> awakened (Six Eyes)
 	state.ultGain = function(pct)
 		if state.ultOn and pct > 0 then return end -- no charging while awakened (the bar is the timer)
-		ult.charge = math.clamp(ult.charge + pct, 0, 100) -- only grows when a hit LANDS
+		if pct > 0 then pct = pct * (CONFIG.UltGainMult or 1) end -- v2: easier bar
+		ult.charge = math.clamp(ult.charge + pct, 0, 100)
 	end
 	state.ultSet = function(p)
 		ult.charge = math.clamp(p, 0, 100)
@@ -28337,9 +28351,9 @@ do
 			sc.Parent = gui
 		end
 		local okB, bar = pcall(build, BAR, gui)
-		pcall(build, TITLE, gui)
+		local okT, tt = pcall(build, TITLE, gui)
 		if okB and bar[1] then
-			ui = { fill = bar[2], ready = bar[5], kb = bar[6], pad = bar[8], touch = bar[10], tbtn = bar[12] }
+			ui = { fill = bar[2], ready = bar[5], kb = bar[6], pad = bar[8], touch = bar[10], tbtn = bar[12], title = (okT and tt and tt[1]) or nil }
 			if ui.tbtn then ui.tbtn.Activated:Connect(tryActivate) end
 		else
 			warn("[Six Eyes HUD] bar failed:", bar)
@@ -28352,7 +28366,27 @@ do
 			ult.shown = ult.shown + (ult.charge - ult.shown) * math.min(1, (dt or 0.016) * 10)
 			if math.abs(ult.charge - ult.shown) < 0.05 then ult.shown = ult.charge end
 			ui.fill.Size = UDim2.new(math.clamp(ult.shown / 100, 0, 1), 0, 1, 0)
+			if ui.title and ui.title.Parent then -- v2: percent next to the name
+				local txt = CONFIG.UltName .. "  " .. math.floor(ult.shown + 0.5) .. "%"
+				if ui.title.Text ~= txt then ui.title.Text = txt end
+			end
 			local ready = ult.charge >= 99.99 and ult.shown >= 99.5 and not state.ultOn
+			if ready and not ult.pinged then -- v2: ping once when it fills
+				ult.pinged = true
+				if CONFIG.UltReadyPing then
+					pcall(function()
+						local s = Instance.new("Sound")
+						s.SoundId = "rbxasset://sounds/electronicpingshort.wav"
+						s.Volume = 1.5
+						s.Parent = SoundService
+						s:Play()
+						Debris:AddItem(s, 3)
+					end)
+					pcall(notify, CONFIG.UltName .. " ready: press " .. CONFIG.UltKey.Name, 2.5)
+				end
+			elseif not ready and ult.charge < 99 then
+				ult.pinged = false
+			end
 			ui.ready.Visible = ready
 			ui.kb.Visible = ready and inputKind == "kb"
 			ui.pad.Visible = ready and inputKind == "pad"
@@ -28362,6 +28396,38 @@ do
 			if gp then return end
 			if input.KeyCode == CONFIG.UltKey or input.KeyCode == Enum.KeyCode.DPadRight then tryActivate() end
 		end)
+
+		-- v2: passive charge while there is an NPC / player close (fighting). Not while awakened (the bar is the timer).
+		do
+			local near, nextScan = false, 0
+			conns[#conns + 1] = RunService.Heartbeat:Connect(function(dt)
+				local rate = CONFIG.UltPassivePerSec or 0
+				if rate <= 0 or state.ultOn or ult.charge >= 99.99 then return end
+				local now = os.clock()
+				if now >= nextScan then
+					nextScan = now + 0.5
+					near = false
+					local root = lp.Character and bodyOf(lp.Character)
+					if root then
+						if PVP.near and PVP.near() then
+							near = true
+						else
+							local R = CONFIG.UltPassiveRange or 60
+							for h in pairs(npcHums) do
+								if h.Parent and h.Health > 0 then
+									local m = h.Parent
+									if m:IsA("Model") and m ~= lp.Character and not Players:GetPlayerFromCharacter(m) then
+										local mr = bodyOf(m)
+										if mr and (mr.Position - root.Position).Magnitude <= R then near = true break end
+									end
+								end
+							end
+						end
+					end
+				end
+				if near then ult.charge = math.min(100, ult.charge + rate * (dt or 0.016)) end
+			end)
+		end
 
 		-- numbers centered on the top edge of each hotbar slot (1 2 3 4 ...)
 		numGui = Instance.new("ScreenGui")
@@ -29836,7 +29902,40 @@ local PG = { grab = nil }
 		local _, c = plrChar(ev.from)
 		if c then pcall(state.stopAnim, c) end
 	end
-	state.net = { animstop = N.onAnimStop, npc = N.onNpc, npcend = N.onNpcEnd, npcanim = N.onNpcAnim, npcrag = N.onNpcRag, boom = N.onBoom }
+	-- v2: Yuji's ult effects (aura + Open beam / black body)
+	function N.onAura(ev)
+		local _, c, r = plrChar(ev.from)
+		if c and r and state.ultAura then pcall(state.ultAura, c, r, ev.dur) end
+	end
+	function N.onFugaFx(ev)
+		if type(ev.base) ~= "table" then return end
+		if state.beamColumn then
+			pcall(state.beamColumn, Vector3.new(ev.base[1], ev.base[2], ev.base[3]), CONFIG.FugaHeight * 2.6, CONFIG.FugaRise + CONFIG.FugaStay)
+		end
+		if ev.path then
+			local model = N.resolveModel(ev.path, ev.p and Vector3.new(ev.p[1], ev.p[2], ev.p[3]))
+			if N.isNpcModel(model) and state.blacken then pcall(state.blacken, model, CONFIG.FugaBlackTime) end
+		elseif ev.uid and ev.uid ~= me then
+			local plr = Players:GetPlayerByUserId(ev.uid)
+			if plr and plr.Character and state.blacken then pcall(state.blacken, plr.Character, CONFIG.FugaBlackTime) end
+		end
+	end
+	state.net = { animstop = N.onAnimStop, npc = N.onNpc, npcend = N.onNpcEnd, npcanim = N.onNpcAnim, npcrag = N.onNpcRag, boom = N.onBoom, aura = N.onAura, fugafx = N.onFugaFx }
+	end
+
+	-- v2: visuals of the OTHER movesets live in a shared module (one file for every moveset). Change MODULE_URL if you move it.
+	-- If it cannot load, this script still works normally, it just will not show the other movesets' code-built effects.
+	do
+		local MODULE_URL = "https://raw.githubusercontent.com/GGSOZI/Jjs-gojo-DuaKNo/main/Moveset_Visuals.lua"
+		local okM, modFn = pcall(function() return loadstring(game:HttpGet(MODULE_URL))() end)
+		if okM and type(modFn) == "function" then
+			local okI, errI = pcall(modFn, { CONFIG = CONFIG, state = state, PVP = PVP, lp = lp, Players = Players, RunService = RunService, Debris = Debris,
+				SoundService = SoundService, plrChar = plrChar, bodyPart = bodyPart, post = post, peerNear = peerNear, spawnFx = spawnFx,
+				ANIMS = ANIMS, kickCamera = kickCamera, groundBurst = groundBurst, isGojo = true })
+			if not okI then warn("[Moveset_Visuals] " .. tostring(errI)) end
+		else
+			warn("[Moveset_Visuals] could not load the shared module: other movesets' effects will not show")
+		end
 	end
 
 	local function handle(ev)
@@ -29867,8 +29966,11 @@ local PG = { grab = nil }
 		elseif ev.t == "pgrab" then PG.onGrab(ev)
 		elseif ev.t == "pgrabend" then PG.onEnd(ev)
 		elseif ev.t == "panim" then PG.onAnim(ev)
-		elseif ev.t == "domain" then -- Gojo domain: stun if I am inside
-			if type(ev.p) == "table" and state.gojoNet then state.gojoNet.stunNear(Vector3.new(ev.p[1], ev.p[2], ev.p[3]), 40) end
+		elseif ev.t == "domain" then -- Yuji's domain: replay it (dome for everybody, black world only inside) + stun if I am inside
+			if PVP.onDomain then pcall(PVP.onDomain, ev) end
+			if type(ev.p) == "table" and state.gojoNet then state.gojoNet.stunNear(Vector3.new(ev.p[1], ev.p[2], ev.p[3]), CONFIG.DomainRadius or 40) end
+		elseif ev.t == "aura" then state.net.aura(ev)
+		elseif ev.t == "fugafx" then state.net.fugafx(ev)
 		elseif ev.t == "animstop" then state.net.animstop(ev)
 		elseif ev.t == "npc" then state.net.npc(ev)
 		elseif ev.t == "npcend" then state.net.npcend(ev)
@@ -30029,7 +30131,9 @@ local PG = { grab = nil }
 		alive = false
 		PVP.send, PVP.anim, PVP.crush, PVP.crushPlayer, PVP.cursed, PVP.cursedPlayer = nil, nil, nil, nil, nil, nil
 		PVP.fuga, PVP.rush, PVP.isPeer, PVP.aura, PVP.boom, PVP.fugaFx, PVP.impact = nil, nil, nil, nil, nil, nil, nil
-		PVP.domain, PVP.onDomain = nil, nil
+		if PVP.domainStop then pcall(PVP.domainStop) end
+		if PVP.marksClear then pcall(PVP.marksClear) end
+		PVP.domain, PVP.onDomain, PVP.domainStop, PVP.ultState, PVP.marksClear = nil, nil, nil, nil, nil
 		state.npcOut, state.npcAnimOut, state.npcRagOut, state.pRelease = nil, nil, nil, nil
 		genv.GojoPvpStop = nil
 	end
