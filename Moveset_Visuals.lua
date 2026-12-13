@@ -22,6 +22,7 @@ return function(E)
 	local PACKAGES = {
 		{ name = "Gojo", probe = "GojoBlueMax", url = BASE .. "Moveset_Gojo.lua" },
 		{ name = "Yuji", probe = "YujiBlackFlash", url = BASE .. "Moveset_Yuji.lua" },
+		{ name = "Cyber", probe = "CyberViewer", url = BASE .. "Moveset_Cyber.lua" }, -- Cyberskeleton ghost viewer (its own animation format, so it is always loaded)
 		-- { name = "Hakari", probe = "HakariRush", url = BASE .. "Moveset_Hakari.lua" },
 	}
 	E.reg = state.reg
@@ -45,9 +46,10 @@ return function(E)
 				local okP, fnP = pcall(function() return loadstring(game:HttpGet(pk.url))() end)
 				if okP and type(fnP) == "function" then
 					local okR, errR = pcall(fnP, E)
-					if not okR then warn("[Moveset_Visuals] package " .. pk.name .. " failed: " .. tostring(errR)) end
+					if okR then print("[Moveset_Visuals] package loaded: " .. pk.name)
+					else warn("[Moveset_Visuals] package " .. pk.name .. " failed: " .. tostring(errR)) end
 				else
-					warn("[Moveset_Visuals] package " .. pk.name .. " not loaded")
+					warn("[Moveset_Visuals] package " .. pk.name .. " not loaded: " .. tostring(fnP))
 				end
 			end
 		end

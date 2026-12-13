@@ -821,6 +821,15 @@ end
 		return part, w
 	end
 
+	local function hipDelta(root)
+		local ok, d = pcall(function()
+			local h = root.Parent and root.Parent:FindFirstChildOfClass("Humanoid")
+			if h and h.RigType == Enum.HumanoidRigType.R15 then return h.HipHeight + root.Size.Y / 2 - 3 end
+			return 0
+		end)
+		return ok and d or 0
+	end
+
 	local function buildRig(g, root)
 		local model = Instance.new("Model")
 		model.Name = "CyberRigGhost"
@@ -841,7 +850,8 @@ end
 		end
 		local rootPart = newPart("Root", Vector3.new(5, 5, 2.5) * S)
 		for _, d in ipairs(RIG_PARTS) do newPart(d[1], d[2] * S) end
-		rootPart.CFrame = root.CFrame * CFrame.new(0, RAISE, 0)
+		local lift = RAISE - hipDelta(root)
+		rootPart.CFrame = root.CFrame * CFrame.new(0, lift, 0)
 		for _, j in ipairs(JOINTS) do
 			local p0, p1 = parts[j.p0], parts[j.p1]
 			local c0, c1 = sc(j.C0), sc(j.C1)
@@ -860,7 +870,7 @@ end
 		w.Name = "RigWeld"
 		w.Part0 = root
 		w.Part1 = rootPart
-		w.C0 = CFrame.new(0, RAISE, 0)
+		w.C0 = CFrame.new(0, lift, 0)
 		w.Parent = rootPart
 		model.PrimaryPart = rootPart
 		model.Parent = workspace
@@ -874,7 +884,7 @@ end
 		local part = visual(g, "CS_Bit" .. tostring(idx), limb, c0, V3(unpack(b[4])) * S, Color3.fromRGB(unpack(b[5])))
 		part.Material = Enum.Material[b[3]]
 		part.Transparency = b[8]
-		g.bitParts[#g.bitParts + 1] = part
+		if b[7] and ((b[5][1] == 0 and b[5][2] == 0 and b[5][3] == 0) or b[1] == "Head") then g.bitParts[#g.bitParts + 1] = part end
 		if b[2] == "Cylinder" then part.Shape = Enum.PartType.Cylinder end
 		if b[7] then
 			local mesh = Instance.new("SpecialMesh")
@@ -899,10 +909,11 @@ end
 		local _, c, root = plrChar(uid)
 		if not (c and root) then return nil end
 		local g = { uid = uid, char = c, jointsOf = {}, hidden = {}, bitParts = {}, after = {}, baseId = ID.idle, baseT = 0, baseRate = 1, last = os.clock() }
-		local ok = pcall(function()
+		local ok, errB = pcall(function()
 			buildRig(g, root)
 			for i, b in ipairs(BITS) do buildBit(g, i, b) end
 		end)
+		if not ok then warn("[Moveset_Cyber] could not build the skeleton: " .. tostring(errB)) end
 		if not ok or not g.model then
 			pcall(function() if g.model then g.model:Destroy() end end)
 			return nil
@@ -954,8 +965,10 @@ end
 		end
 	end
 
+	local gotState = false
 	local function onState(ev)
 		local uid = ev.from
+		if not gotState then gotState = true print("[Moveset_Cyber] receiving skeleton state from " .. tostring(uid)) end
 		if ev.m ~= 1 then destroyGhost(uid) return end
 		local g = ghosts[uid]
 		if g then
@@ -987,158 +1000,4432 @@ end
 	end
 
 
-	-- ===== ability visuals (built from code, red neon like the Cyberskeleton) =====
-	local TweenService = game:GetService("TweenService")
-	local Debris = E.Debris
-	local RED = Color3.fromRGB(255, 40, 55)
-	local PINK = Color3.fromRGB(255, 120, 130)
-	local WHITE = Color3.fromRGB(255, 235, 235)
 
-	local function tween(inst, t, props, style)
-		pcall(function() TweenService:Create(inst, TweenInfo.new(t, style or Enum.EasingStyle.Quad, Enum.EasingDirection.Out), props):Play() end)
+	-- ===== the REAL Cyberskeleton effects engine (same code + recorded emitters as the Cyberskeleton script) =====
+	local FXS = {}
+	local rig = nil          -- the skeleton the engine is working on right now (the ghost, while one of its effects plays)
+	local alive = true
+-- ===== sounds + effects of the original Cyberskeleton (from the cyberskeleton.lua you uploaded) =====
+-- SFX: every sound of each animation with its original timing / volume / speed.
+-- VFX: the effect emitters the original file carries (Explosion, GroundImpact, VoiceVFX hit sparks, EmpowerAura, energy orb).
+local fxOn = true
+local sfxMute = false -- the Anti gravity ability plays the long pose sound itself (it needs its length)
+FXS.FXT = {}
+do
+	local n = {}
+	local function set(o, k, v) if not pcall(function() o[k] = v end) and sethiddenproperty then pcall(sethiddenproperty, o, k, v) end end
+n[972] = Instance.new("Part")
+set(n[972], "Name", "Ball")
+set(n[972], "Size", Vector3.new(2.5, 2.5, 2.5))
+set(n[972], "CFrame", CFrame.new(-189.009766, 128.81456, 89.4167175, 1, 0, 0, 0, 1, 0, 0, 0, 1))
+set(n[972], "Color", Color3.fromRGB(255, 0, 0))
+set(n[972], "Material", Enum.Material.Neon)
+set(n[972], "Transparency", 0.25)
+set(n[972], "Reflectance", 0)
+set(n[972], "Anchored", true)
+set(n[972], "CanCollide", false)
+set(n[972], "CanTouch", true)
+set(n[972], "CanQuery", true)
+set(n[972], "Massless", false)
+set(n[972], "CastShadow", true)
+set(n[972], "Shape", Enum.PartType.Block)
+n[973] = Instance.new("SpecialMesh")
+set(n[973], "Name", "Mesh")
+set(n[973], "MeshType", Enum.MeshType.FileMesh)
+set(n[973], "MeshId", "rbxassetid://118830368076131")
+set(n[973], "TextureId", "")
+set(n[973], "Scale", Vector3.new(2.5, 2.5, 2.5))
+set(n[973], "Offset", Vector3.new(0, 0, 0))
+set(n[973], "VertexColor", Vector3.new(1, 1, 1))
+n[973].Parent = n[972]
+	FXS.FXT.Orb = n[972]
+end
+
+FXS.SFX = {
+	["94150970896972"] = {{id="rbxassetid://9118614058",name="Impact3",t=0.011851077,vol=1,speed=1,looped=false},{id="rbxassetid://5639243489",name="Water",t=0.036670539,vol=0.5,speed=1,looped=false},{id="rbxassetid://5761648082",name="Water",t=0.004009539,vol=0.5,speed=0.899999976,looped=false},{id="rbxassetid://93972901144059",name="Death",t=0,vol=10,speed=1,looped=false},{id="rbxassetid://110146716041793",name="Death",t=0.081655077,vol=10,speed=1,looped=false},{id="rbxassetid://9118617342",name="Impact1",t=0.015365769,vol=1,speed=1,looped=false},{id="rbxassetid://110146716041793",name="Death",t=0,vol=10,speed=1,looped=false},{id="rbxassetid://5639243489",name="Water",t=0.118451077,vol=0.5,speed=1,looped=false},{id="rbxassetid://136768728666188",name="Death",t=0.208910769,vol=10,speed=1,looped=false},{id="rbxassetid://136768728666188",name="Death",t=0,vol=10,speed=1,looped=false}},
+	["120133391090244"] = {{id="rbxassetid://5639243489",name="Water",t=0.159187307,vol=0.5,speed=1,looped=false},{id="rbxassetid://8388724806",name="Click",t=1.00917785,vol=1,speed=1,looped=false}},
+	["93265997037616"] = {{id="rbxassetid://95593454961955",name="Death",t=0.011859308,vol=10,speed=1,looped=false}},
+	["78540995456941"] = {{id="rbxassetid://5761648082",name="Water",t=0.175473846,vol=0.5,speed=0.899999976,looped=false},{id="rbxassetid://5639243489",name="Water",t=0.18216123,vol=0.5,speed=1,looped=false},{id="rbxassetid://5761648082",name="Water",t=1.02557815,vol=0.5,speed=1,looped=false}},
+	["138489871864252"] = {{id="rbxassetid://96898767418731",name="Death",t=0.00874253802,vol=10,speed=1,looped=false}},
+	["96185406489877"] = {{id="rbxassetid://138499167704645",name="Death",t=0.052637846,vol=10,speed=1,looped=false}},
+	["107067953428369"] = {{id="rbxassetid://93972901144059",name="Death",t=0.015829308,vol=10,speed=1,looped=false}},
+	["85570635517461"] = {{id="rbxassetid://5639243489",name="Water",t=0.174995615,vol=0.5,speed=0.899999976,looped=false}},
+	["84970451790939"] = {{id="rbxassetid://120666632097409",name="Death",t=0.016634461,vol=10,speed=1,looped=false},{id="rbxassetid://9118616096",name="Impact4",t=0.03973777,vol=1,speed=1,looped=false},{id="rbxassetid://9118615862",name="Impact2",t=0.047671077,vol=1,speed=1,looped=false},{id="rbxassetid://9118614058",name="Impact3",t=0.057472231,vol=1,speed=1,looped=false},{id="rbxassetid://9116887885",name="Impact3",t=0.064200308,vol=1,speed=1,looped=false},{id="rbxassetid://9118617342",name="Impact1",t=0.072262077,vol=1,speed=1,looped=false},{id="rbxassetid://9118616096",name="Impact4",t=0.129238385,vol=1,speed=1,looped=false},{id="rbxassetid://9118615862",name="Impact2",t=0.136391616,vol=1,speed=1,looped=false},{id="rbxassetid://9116887159",name="Impact4",t=0.149132231,vol=1,speed=1,looped=false},{id="rbxassetid://9118614058",name="Impact3",t=0.156759693,vol=1,speed=1,looped=false},{id="rbxassetid://9116642648",name="Impact5",t=0.169754462,vol=1,speed=1,looped=false},{id="rbxassetid://9116887885",name="Impact3",t=0.180283077,vol=1,speed=1,looped=false},{id="rbxassetid://9118617342",name="Impact1",t=0.183387385,vol=1,speed=1,looped=false},{id="rbxassetid://9118616096",name="Impact4",t=0.21531077,vol=1,speed=1,looped=false},{id="rbxassetid://5639243489",name="Water",t=0.480199923,vol=0.5,speed=0.899999976,looped=false}},
+}
+
+do -- extra sounds for the beam, from the TSB sfx list (charging / discharge / energy explosion)
+	local bm = FXS.SFX["107067953428369"] or {}
+	FXS.SFX["107067953428369"] = bm
+	bm[#bm + 1] = { id = "rbxassetid://8920608773", t = 0.3, vol = 2, speed = 1 }
+	bm[#bm + 1] = { id = "rbxassetid://4085783973", t = 2.2, vol = 3, speed = 1 }
+	bm[#bm + 1] = { id = "rbxassetid://9118586053", t = 2.25, vol = 3, speed = 1 }
+end
+
+do -- sounds for the M1 chain (TSB AssetTemplates.Sounds + Roblox impacts)
+	local function add(id, list) FXS.SFX[id] = FXS.SFX[id] or {}; for _, e in ipairs(list) do table.insert(FXS.SFX[id], e) end end
+	local function snd(id, t, vol, speed) return { id = "rbxassetid://" .. id, t = t, vol = vol or 2, speed = speed or 1 } end
+	add("138489871864252", { snd(3755636638, 0, 2, 1.1), snd(8920505538, 0.09, 3), snd(9118614058, 0.1, 2) })                 -- Hit A: swoosh + heavy punch + impact
+	add("96185406489877", { snd(3670078209, 0, 2, 1.2), snd(3932145654, 0.09, 2.5), snd(9118617342, 0.1, 2) })               -- Hit B: sword swing + blade hit + impact
+	add("87128908378141", { snd(3932507990, 0, 2.5, 0.8), snd(12537474965, 0.4, 2), snd(3763473874, 0.75, 4), snd(8920505538, 0.75, 4), snd(9118586053, 0.78, 3), snd(9118617342, 0.8, 3) }) -- Finisher
+	add("87128908378141", { snd(82219914671445, 0.75, 5), snd(137797799677635, 0.78, 4) })                                      -- Finisher: original cyberskeleton sounds
+	add("107067953428369", { snd(139210252225248, 0.3, 4), snd(135558827373838, 2.2, 5) })                                     -- Big move (Custom.HumanoidRootPart.Death)
+	add("99249148382757", { snd(116598892477316, 0.16, 4) })                                                                    -- Drop B
+	add("78540995456941", { snd(138914669534576, 0.19, 4) })                                                                    -- Drop A
+	add("99249148382757", { snd(9118617342, 0.16, 4), snd(3763473874, 0.16, 3), snd(9118586053, 0.18, 2.5), snd(8920505538, 0.2, 2) })   -- Drop B: landing
+	add("78540995456941", { snd(8920608773, 0, 2), snd(4085783973, 0.19, 3), snd(9118586053, 0.2, 3), snd(9118614058, 0.2, 3) })      -- Drop A: charge + blaster discharge + explosion
+	add("85697841784099", { snd(136768728666188, 0.011, 10) })                                                       -- Pose: the long sfx that used to be on Drop B
+end
+
+do -- better M1 sounds: layered swing + hit + body impact, the original skeleton sounds stay underneath
+	local function snd(id, t, vol, speed) return { id = "rbxassetid://" .. id, t = t, vol = vol, speed = speed or 1 } end
+	local function setM1(id, drop, add)
+		local keep = {}
+		for _, e in ipairs(FXS.SFX[id] or {}) do
+			if not drop[tostring(e.id):match("%d+")] then keep[#keep + 1] = e end
+		end
+		for _, e in ipairs(add) do keep[#keep + 1] = e end
+		FXS.SFX[id] = keep
 	end
-	local function mk(shape, size, col, tr, cf, life)
-		local part = Instance.new("Part")
-		part.Shape = shape
-		part.Anchored, part.CanCollide, part.CanQuery, part.CanTouch, part.CastShadow = true, false, false, false, false
-		part.Material = Enum.Material.Neon
-		part.Color = col
-		part.Transparency = tr
-		part.Size = size
-		part.CFrame = cf
-		part.Parent = workspace
-		Debris:AddItem(part, life)
-		return part
+	setM1("138489871864252", { ["3755636638"] = true, ["8920505538"] = true, ["9118614058"] = true }, {
+		snd(7978512114, 0, 1.3, 1.2), snd(9118614717, 0.09, 2.2, 1.35), snd(98484366943330, 0.09, 1.5, 1.15), snd(9118614058, 0.1, 1.6, 1.1) })
+	setM1("96185406489877", { ["3670078209"] = true, ["3932145654"] = true, ["9118617342"] = true }, {
+		snd(3755636825, 0.02, 1.6, 1.05), snd(9118614717, 0.09, 2.2, 1.1), snd(98484366943330, 0.09, 1.5, 0.95), snd(9118617342, 0.1, 1.6, 1) })
+	setM1("87128908378141", { ["3932507990"] = true, ["12537474965"] = true, ["3763473874"] = true, ["8920505538"] = true, ["9118586053"] = true, ["9118617342"] = true }, {
+		snd(7978512114, 0, 1.7, 0.8), snd(3755636825, 0.3, 1.5, 0.7), snd(9118614717, 0.75, 3, 0.8), snd(98484366943330, 0.75, 2.2, 0.85),
+		snd(8920505538, 0.75, 3, 1), snd(9118586053, 0.78, 3, 1) })
+end
+
+local HAND, FOOT = Vector3.new(0, -2.5, 0), Vector3.new(0, -2.5, 0)
+FXS.GROUND = CFrame.new(0, -6.5, -6) -- on the ground just in front of the feet, relative to the root
+FXS.VFXMAP = {
+	["138489871864252"] = { { t = 0.09, fx = "Hit", limb = "Right Arm", off = HAND },                            -- Hit A (M1 1)
+		{ t = 0.09, fx = "Slash", limb = "Right Arm", off = HAND },
+		{ t = 0.09, fx = "Streak", limb = "Right Arm", off = HAND, side = 1, len = 22 } },
+	["96185406489877"] = { { t = 0.09, fx = "Hit", limb = "Left Arm", off = HAND },                             -- Hit B (M1 2)
+		{ t = 0.09, fx = "Slash", limb = "Left Arm", off = HAND },
+		{ t = 0.09, fx = "Streak", limb = "Left Arm", off = HAND, side = -1, len = 22 } },
+	["84970451790939"] = { { t = 0.05, fx = "Slam", ground = true, life = 3 },
+		{ t = 0.05, fx = "OGround", ground = true, life = 3 } },                                 -- land animation (old M1 3)
+	["87128908378141"] = { { t = 0, fx = "Aura", limb = "Right Arm", life = 0.7 },                                -- Finisher (M1 4), the strongest
+		{ t = 0.4, fx = "Elec", limb = "Right Arm", off = HAND },
+		{ t = 0.6, fx = "Streak", limb = "Left Arm", off = HAND, side = -1, len = 26 },
+		{ t = 0.75, fx = "Star", limb = "Right Arm", off = HAND },                                                     -- stars on both hands and both shoulders
+		{ t = 0.75, fx = "Star", limb = "Left Arm", off = HAND },
+		{ t = 0.75, fx = "Star", limb = "Right Arm", off = Vector3.new(0, 2.2, 0) },
+		{ t = 0.75, fx = "Star", limb = "Left Arm", off = Vector3.new(0, 2.2, 0) },
+		{ t = 0.75, fx = "Mass", limb = "Torso", off = Vector3.new(0, 0, -4) },
+		{ t = 0.75, fx = "Slam", ground = true, life = 3 },
+		{ t = 0.75, fx = "Shock", ground = true, life = 3 },
+		{ t = 0.75, fx = "Heavy", limb = "Torso", off = Vector3.new(0, 0, -4), life = 3 },
+		{ t = 0.75, fx = "Orb", ground = true, life = 0.9 },
+		{ t = 0.9, fx = "Debris", ground = true, life = 3 } },
+	["78540995456941"] = { { t = 0, fx = "Charge", limb = "Left Arm", off = HAND },                              -- Drop A (blaster)
+		{ t = 0.19, fx = "Streak", limb = "Left Arm", off = HAND, side = 0, len = 34, life = 0.5 },
+		{ t = 0.19, fx = "Orb", ground = true, life = 0.9 },
+		{ t = 0.19, fx = "Blast", limb = "Left Arm", off = HAND, life = 3 },
+		{ t = 0.19, fx = "OGround", ground = true, life = 3 },
+		{ t = 0.19, fx = "Slam", ground = true, life = 3 } },
+	["99249148382757"] = { { t = 0.16, fx = "Orb", ground = true, life = 0.9 },                                  -- Drop B
+		{ t = 0.16, fx = "Slam", ground = true, life = 3 },
+		{ t = 0.16, fx = "OGround", ground = true, life = 3 },
+		{ t = 0.16, fx = "Shock", ground = true, life = 3 } },
+	["88215274584883"] = { { t = 0, fx = "Aura", limb = "Torso", life = 1.8 },                                  -- Arms up
+		{ t = 0, fx = "Charge", limb = "Torso", off = Vector3.new(0, 1, -2) },
+		{ t = 0.8, fx = "Elec", limb = "Torso", off = Vector3.new(0, 1, -2) } },
+	["107067953428369"] = { { t = 0.3, fx = "Aura", limb = "Torso", life = 1.9 },                               -- Big move: charge, then the beam for the last 2 seconds
+		{ t = 0.3, fx = "Charge", limb = "Torso", off = Vector3.new(0, 1, -2) },
+		{ t = 1.3, fx = "Charge", limb = "Torso", off = Vector3.new(0, 1, -2) },
+		{ t = 0.9, fx = "Elec", limb = "Torso", off = Vector3.new(0, 1, -2) },
+		{ t = 2.2, fx = "Beam", limb = "Torso", off = Vector3.new(0, 1, -3.5), life = 2, len = 90 },
+		{ t = 2.2, fx = "Mass", limb = "Torso", off = Vector3.new(0, 0, -4) },
+		{ t = 2.2, fx = "Slam", ground = true, life = 3 },
+		{ t = 2.2, fx = "Orb", ground = true, life = 0.9 },
+		{ t = 2.2, fx = "Debris", ground = true, life = 3 } },
+	["93265997037616"] = { { t = 0.17, fx = "Hit", limb = "Head", off = Vector3.new(0, 0, -2) } },              -- Head snap
+}
+
+local spawnFx
+FXS.fxSpawned = {}
+function FXS.clearFx()
+	for _, o in ipairs(FXS.fxSpawned) do pcall(function() o:Destroy() end) end
+	FXS.fxSpawned = {}
+end
+
+-- the ground right under the Cyberskeleton (raycast down from its root)
+function FXS.groundCF(v)
+	local root = rig and rig.parts.Root
+	if not root then return nil end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { rig.model, lp.Character }
+	local res = workspace:Raycast(root.Position, Vector3.new(0, -150, 0), params)
+	local pos = res and (res.Position + Vector3.new(0, 0.15, 0)) or (root.Position + Vector3.new(0, -7.5, 0))
+	return CFrame.new(pos + (v and v.off or Vector3.new(0, 0, 0))) * (root.CFrame - root.CFrame.Position)
+end
+
+function FXS.fxCFrame(v)
+	local root = rig and rig.parts.Root
+	if not root then return nil end
+	if v.cf then return v.cf end
+	if v.ground then return FXS.groundCF(v) end
+	if v.rel then return root.CFrame * v.rel end
+	local limb = rig.parts[v.limb or "Torso"]
+	if not limb then return nil end
+	local pos = (limb.CFrame * CFrame.new(v.off or Vector3.new(0, 0, 0))).Position
+	return CFrame.new(pos) * (root.CFrame - root.CFrame.Position)
+end
+
+function FXS.playSfx(x, parent)
+	local snd = Instance.new("Sound")
+	snd.SoundId = x.id
+	snd.Volume = math.min(x.vol or 1, 5)
+	snd.PlaybackSpeed = x.speed or 1
+	snd.RollOffMaxDistance = 300
+	snd.Looped = false
+	snd.Parent = parent or workspace
+	snd:Play()
+	task.delay(8, function() pcall(function() snd:Destroy() end) end)
+end
+
+-- ===== The Strongest Battlegrounds effects (recorded emitters / beams from the VFX file you uploaded) =====
+-- mech / cyborg families: CyborgClash.PJexplode (hits), RobotFinisher (slams), GenosUlt + Cannon + FirstUltimateMoveMech (blasts),
+-- CyborgClash.Boost (aura) and the FirstUltimateMoveMech beams. replayed like the recorder does it, recoloured to red.
+FXS.TSBFX = {}
+FXS.TSBFX[1393] = { t = 1392, kind = "vfx", class = "ParticleEmitter", name = "11", enabled = false, emit = 15, dur = 1,
+				mount = { part = nil, cf = CFrame.new(249.1393,3.6398,-550.2562,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://15830971693"},
+					{"Rate", 155.25},
+					{"Lifetime", NumberRange.new(0.25,0.5)},
+					{"Speed", NumberRange.new(50,1000)},
+					{"Size", NumberSequence.new({NumberSequenceKeypoint.new(0,4.60503,9.20006),NumberSequenceKeypoint.new(1,7.00562,4.11887)})},
+					{"Color", ColorSequence.new({
+						ColorSequenceKeypoint.new(0,Color3.new(0.431373,0.168627,1)),
+						ColorSequenceKeypoint.new(0.114187,Color3.new(0.341176,0.858824,1)),
+						ColorSequenceKeypoint.new(0.204152,Color3.new(0.415686,1,0.384314)),
+						ColorSequenceKeypoint.new(0.301038,Color3.new(1,0.8,0.298039)),
+						ColorSequenceKeypoint.new(0.435986,Color3.new(1,0.505882,0.152941)),
+						ColorSequenceKeypoint.new(0.581315,Color3.new(1,0.262745,0.262745)),
+						ColorSequenceKeypoint.new(0.712803,Color3.new(0.494118,0.239216,1)),
+						ColorSequenceKeypoint.new(0.809689,Color3.new(0.309804,0.756863,1)),
+						ColorSequenceKeypoint.new(0.915225,Color3.new(0.619608,1,0.619608)),
+						ColorSequenceKeypoint.new(1,Color3.new(1,0.568627,0.321569)),
+					})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,1,0)})},
+					{"Rotation", NumberRange.new(90,90)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(0,0)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Back},
+					{"LightEmission", 0.5},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityParallel},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,3.31625,1.4236),NumberSequenceKeypoint.new(0.620834,3.32038,1.70996),NumberSequenceKeypoint.new(1,-0.744442,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Disc},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Surface},
+					{"ShapePartial", 0.15},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.Grid4x4},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 5},
+				} }
+FXS.TSBFX[1317] = { t = 1316, kind = "vfx", class = "ParticleEmitter", name = "10", enabled = false, emit = 15, dur = 1.1,
+				mount = { part = "Start", cf = CFrame.new(0,0,0,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://13621165663"},
+					{"Rate", 41.9175},
+					{"Lifetime", NumberRange.new(0.3,0.6)},
+					{"Speed", NumberRange.new(20,40)},
+					{"Size", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(0.00747198,0.186335,0.0621116),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,0.0823529,0.0980392)),ColorSequenceKeypoint.new(1,Color3.new(1,0.0823529,0.0980392))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,1,0),NumberSequenceKeypoint.new(0.0327456,0.0621118,0.0496894),NumberSequenceKeypoint.new(1,1,0)})},
+					{"Rotation", NumberRange.new(-90,-90)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(360,360)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 20},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 1},
+					{"LightInfluence", 0},
+					{"LockedToPart", true},
+					{"ZOffset", -1},
+					{"Orientation", Enum.ParticleOrientation.VelocityParallel},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 25},
+				} }
+FXS.TSBFX[925] = { t = 924, kind = "vfx", class = "ParticleEmitter", name = "1", enabled = false, emit = 0.3, dur = 0.53,
+				mount = { part = "ok", cf = CFrame.new(0,0,0,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://12800352216"},
+					{"Rate", 20},
+					{"Lifetime", NumberRange.new(0.03,0.03)},
+					{"Speed", NumberRange.new(0.0136004,0.0136004)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.0673077,11.7053,0),
+						NumberSequenceKeypoint.new(0.254808,20.9952,0),
+						NumberSequenceKeypoint.new(0.660256,23.5963,0),
+						NumberSequenceKeypoint.new(1,24.7111,0),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,0.964706,0.905882)),ColorSequenceKeypoint.new(1,Color3.new(1,0.313726,0.0823529))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(-180,180)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(0,0)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", -5},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 5},
+					{"Orientation", Enum.ParticleOrientation.FacingCamera},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,1.2375),NumberSequenceKeypoint.new(1,0,1.125)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.Grid4x4},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 50},
+				} }
+FXS.TSBFX[2726] = { t = 2725, kind = "vfx", class = "ParticleEmitter", name = "3", enabled = false, emit = 15, dur = 0.7,
+				mount = { part = "Start", cf = CFrame.new(0,0,0,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://7185650557"},
+					{"Rate", 41.9175},
+					{"Lifetime", NumberRange.new(0.1,0.2)},
+					{"Speed", NumberRange.new(0.00426163,0.00426163)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0.426163,0),
+						NumberSequenceKeypoint.new(0.1,0.54313,0),
+						NumberSequenceKeypoint.new(0.2,0.623932,0),
+						NumberSequenceKeypoint.new(0.3,0.683865,0),
+						NumberSequenceKeypoint.new(0.4,0.72969,0),
+						NumberSequenceKeypoint.new(0.5,0.765105,0),
+						NumberSequenceKeypoint.new(0.6,0.792402,0),
+						NumberSequenceKeypoint.new(0.7,0.813145,0),
+						NumberSequenceKeypoint.new(0.8,0.828529,0),
+						NumberSequenceKeypoint.new(0.9,0.83979,0),
+						NumberSequenceKeypoint.new(1,0.852325,0),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,0.0823529,0.0980392)),ColorSequenceKeypoint.new(1,Color3.new(1,0.0823529,0.0980392))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,1,0),NumberSequenceKeypoint.new(0.02267,0.285714,0.0496895),NumberSequenceKeypoint.new(1,1,0)})},
+					{"Rotation", NumberRange.new(0,360)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(0,0)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", -1},
+					{"LightInfluence", 0},
+					{"LockedToPart", true},
+					{"ZOffset", 0.5},
+					{"Orientation", Enum.ParticleOrientation.FacingCamera},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 25},
+				} }
+FXS.TSBFX[2830] = { t = 2829, kind = "vfx", class = "ParticleEmitter", name = "3", enabled = false, emit = 0.33, dur = 1.1,
+				mount = { part = nil, cf = CFrame.new(869.18,0,-632.07,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://12516649733"},
+					{"Rate", 15.525},
+					{"Lifetime", NumberRange.new(0.2,0.6)},
+					{"Speed", NumberRange.new(25.6964,205.572)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,14.39),
+						NumberSequenceKeypoint.new(0.1,4.78049,14.39),
+						NumberSequenceKeypoint.new(0.2,9.04797,14.39),
+						NumberSequenceKeypoint.new(0.3,12.5878,14.39),
+						NumberSequenceKeypoint.new(0.4,15.3521,14.39),
+						NumberSequenceKeypoint.new(0.5,17.5057,14.39),
+						NumberSequenceKeypoint.new(0.6,19.2789,14.39),
+						NumberSequenceKeypoint.new(0.7,20.8481,14.39),
+						NumberSequenceKeypoint.new(0.8,22.3199,14.39),
+						NumberSequenceKeypoint.new(0.9,23.7539,14.39),
+						NumberSequenceKeypoint.new(1,25.1825,14.39),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0.85,0),NumberSequenceKeypoint.new(1,1,0)})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(-550,-450)},
+					{"SpreadAngle", Vector2.new(15,15)},
+					{"Acceleration", Vector3.new(0,3.5975,0)},
+					{"Drag", 10},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 1},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0.51912},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 1},
+				} }
+FXS.TSBFX[509] = { t = 508, kind = "vfx", class = "ParticleEmitter", name = "1", enabled = false, emit = 1.155, dur = 1.1,
+				mount = { part = nil, cf = CFrame.new(57.4268,457.3303,-1.1374,-0.3827,0,0.9239,0,1,0,-0.9239,0,-0.3827) },
+				props = {
+					{"Texture", "rbxassetid://12473150735"},
+					{"Rate", 10.8675},
+					{"Lifetime", NumberRange.new(0.2,0.6)},
+					{"Speed", NumberRange.new(31.4068,251.254)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,17.5878),
+						NumberSequenceKeypoint.new(0.1,5.84282,17.5878),
+						NumberSequenceKeypoint.new(0.2,11.0586,17.5878),
+						NumberSequenceKeypoint.new(0.3,15.3851,17.5878),
+						NumberSequenceKeypoint.new(0.4,18.7637,17.5878),
+						NumberSequenceKeypoint.new(0.5,21.3959,17.5878),
+						NumberSequenceKeypoint.new(0.6,23.5632,17.5878),
+						NumberSequenceKeypoint.new(0.7,25.481,17.5878),
+						NumberSequenceKeypoint.new(0.8,27.2798,17.5878),
+						NumberSequenceKeypoint.new(0.9,29.0325,17.5878),
+						NumberSequenceKeypoint.new(1,30.7786,17.5878),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0.75,0),NumberSequenceKeypoint.new(1,1,0)})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(-550,-450)},
+					{"SpreadAngle", Vector2.new(15,15)},
+					{"Acceleration", Vector3.new(0,4.39695,0)},
+					{"Drag", 10},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 1},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0.8652},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 2.5},
+				} }
+FXS.TSBFX[560] = { t = 559, kind = "vfx", class = "ParticleEmitter", name = "1", enabled = false, emit = 4.125, dur = 0.6,
+				mount = { part = nil, cf = CFrame.new(0,-0.1,-2.7,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://15683693744"},
+					{"Rate", 139.725},
+					{"Lifetime", NumberRange.new(0.1,0.1)},
+					{"Speed", NumberRange.new(-0.001,-0.001)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,15,5),
+						NumberSequenceKeypoint.new(0.1,15,5),
+						NumberSequenceKeypoint.new(0.2,15,5),
+						NumberSequenceKeypoint.new(0.3,15,5),
+						NumberSequenceKeypoint.new(0.4,15,5),
+						NumberSequenceKeypoint.new(0.5,15,5),
+						NumberSequenceKeypoint.new(0.6,15,5),
+						NumberSequenceKeypoint.new(0.7,15,5),
+						NumberSequenceKeypoint.new(0.8,15,5),
+						NumberSequenceKeypoint.new(0.9,15,5),
+						NumberSequenceKeypoint.new(1,15,5),
+						NumberSequenceKeypoint.new(1,15,5),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})},
+					{"Transparency", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.1,0.406125,0),
+						NumberSequenceKeypoint.new(0.2,0.583822,0),
+						NumberSequenceKeypoint.new(0.3,0.702575,0),
+						NumberSequenceKeypoint.new(0.4,0.789555,0),
+						NumberSequenceKeypoint.new(0.5,0.855567,0),
+						NumberSequenceKeypoint.new(0.6,0.906155,0),
+						NumberSequenceKeypoint.new(0.7,0.944521,0),
+						NumberSequenceKeypoint.new(0.8,0.972581,0),
+						NumberSequenceKeypoint.new(0.9,0.991301,0),
+						NumberSequenceKeypoint.new(1,1,0),
+					})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(2000,2000)},
+					{"SpreadAngle", Vector2.new(10,10)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 1},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 0.7},
+				} }
+FXS.TSBFX[2760] = { t = 2759, kind = "vfx", class = "ParticleEmitter", name = "3", enabled = false, emit = 0.825, dur = 0.6,
+				mount = { part = "Part", cf = CFrame.new(0,0,0,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://10172925991"},
+					{"Rate", 108.675},
+					{"Lifetime", NumberRange.new(0.1,0.1)},
+					{"Speed", NumberRange.new(0.0486657,0.0486657)},
+					{"Size", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,20.7533,7.51694)})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(0.282353,0.282353,0.282353)),ColorSequenceKeypoint.new(1,Color3.new(0.282353,0.282353,0.282353))})},
+					{"Transparency", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,1,0),
+						NumberSequenceKeypoint.new(0.121658,0.0796666,0),
+						NumberSequenceKeypoint.new(0.448153,0.81875,0.0353382),
+						NumberSequenceKeypoint.new(1,1,0),
+					})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(25,25)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Bottom},
+					{"LightEmission", 1},
+					{"LightInfluence", 0.6},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 1},
+				} }
+FXS.TSBFX[1476] = { t = 1475, kind = "vfx", class = "ParticleEmitter", name = "12", enabled = false, emit = 1.32, dur = 0.6,
+				mount = { part = "DownLines", cf = CFrame.new(0,0,0,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://17845237320"},
+					{"Rate", 124.2},
+					{"Lifetime", NumberRange.new(0.05,0.1)},
+					{"Speed", NumberRange.new(100,200)},
+					{"Size", NumberSequence.new({NumberSequenceKeypoint.new(0,4.10698,1.99006),NumberSequenceKeypoint.new(0.578846,1.0332,0.431422),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(0.262745,0.262745,0.262745)),ColorSequenceKeypoint.new(1,Color3.new(0.262745,0.262745,0.262745))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,1,0)})},
+					{"Rotation", NumberRange.new(-90,-90)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(0,0)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 20},
+					{"EmissionDirection", Enum.NormalId.Bottom},
+					{"LightEmission", 1},
+					{"LightInfluence", 0},
+					{"LockedToPart", true},
+					{"ZOffset", 1},
+					{"Orientation", Enum.ParticleOrientation.VelocityParallel},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,1.275,0),NumberSequenceKeypoint.new(1,3,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 15},
+				} }
+FXS.TSBFX[2032] = { t = 2031, kind = "vfx", class = "ParticleEmitter", name = "2", enabled = false, emit = 0.33, dur = 0.8,
+				mount = { part = "Part", cf = CFrame.new(0,0,0,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://7162072137"},
+					{"Rate", 100.912},
+					{"Lifetime", NumberRange.new(0.075,0.3)},
+					{"Speed", NumberRange.new(0.00110143,0.00110143)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.191718,4.68978,0),
+						NumberSequenceKeypoint.new(0.356028,6.45408,1.28193),
+						NumberSequenceKeypoint.new(1,10.0694,2.85247),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})},
+					{"Transparency", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.226921,0.60625,0),
+						NumberSequenceKeypoint.new(0.38237,0.84375,0),
+						NumberSequenceKeypoint.new(1,1,0),
+					})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(-35,35)},
+					{"SpreadAngle", Vector2.new(360,-360)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Front},
+					{"LightEmission", 1},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 1.5},
+					{"Orientation", Enum.ParticleOrientation.FacingCamera},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 0.8},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 3},
+				} }
+FXS.TSBFX[2862] = { t = 2861, kind = "vfx", class = "ParticleEmitter", name = "3", enabled = false, emit = 4.125, dur = 0.8,
+				mount = { part = nil, cf = CFrame.new(0,-0.1,-2.7,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://15813029399"},
+					{"Rate", 139.725},
+					{"Lifetime", NumberRange.new(0.1,0.3)},
+					{"Speed", NumberRange.new(0.001,0.001)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,15,9),
+						NumberSequenceKeypoint.new(0.1,15,9),
+						NumberSequenceKeypoint.new(0.2,15,9),
+						NumberSequenceKeypoint.new(0.3,15,9),
+						NumberSequenceKeypoint.new(0.4,15,9),
+						NumberSequenceKeypoint.new(0.5,15,9),
+						NumberSequenceKeypoint.new(0.6,15,9),
+						NumberSequenceKeypoint.new(0.7,15,9),
+						NumberSequenceKeypoint.new(0.8,15,9),
+						NumberSequenceKeypoint.new(0.9,15,9),
+						NumberSequenceKeypoint.new(1,15,9),
+						NumberSequenceKeypoint.new(1,15,9),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})},
+					{"Transparency", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.1,0.406125,0),
+						NumberSequenceKeypoint.new(0.2,0.583822,0),
+						NumberSequenceKeypoint.new(0.3,0.702575,0),
+						NumberSequenceKeypoint.new(0.4,0.789555,0),
+						NumberSequenceKeypoint.new(0.5,0.855567,0),
+						NumberSequenceKeypoint.new(0.6,0.906155,0),
+						NumberSequenceKeypoint.new(0.7,0.944521,0),
+						NumberSequenceKeypoint.new(0.8,0.972581,0),
+						NumberSequenceKeypoint.new(0.9,0.991301,0),
+						NumberSequenceKeypoint.new(1,1,0),
+					})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(-2000,-2000)},
+					{"SpreadAngle", Vector2.new(10,10)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 1},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 0.005},
+				} }
+FXS.TSBFX[2569] = { t = 2568, kind = "vfx", class = "ParticleEmitter", name = "2222", enabled = false, emit = 15, dur = 0.65,
+				mount = { part = nil, cf = CFrame.new(101.15,9.15,306.2,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://14674575078"},
+					{"Rate", 0},
+					{"Lifetime", NumberRange.new(0.05,0.15)},
+					{"Speed", NumberRange.new(2000,2000)},
+					{"Size", NumberSequence.new({NumberSequenceKeypoint.new(0,13,0),NumberSequenceKeypoint.new(1,13,0)})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(90,90)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(0,0)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Back},
+					{"LightEmission", 1},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityParallel},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,4,0),NumberSequenceKeypoint.new(1,4,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 2},
+				} }
+FXS.TSBFX[203] = { t = 202, kind = "vfx", class = "ParticleEmitter", name = "1", enabled = false, emit = 15, dur = 0.57,
+				mount = { part = nil, cf = CFrame.new(0.705,10.301,24.394,-1,0,0,0,0,1,0,1,0) },
+				props = {
+					{"Texture", "rbxassetid://123153775508060"},
+					{"Rate", 13.9725},
+					{"Lifetime", NumberRange.new(0.05,0.07)},
+					{"Speed", NumberRange.new(555,555)},
+					{"Size", NumberSequence.new({NumberSequenceKeypoint.new(0,15.799,7.66013),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(0.647059,0.647059,0.647059)),ColorSequenceKeypoint.new(1,Color3.new(0.647059,0.647059,0.647059))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0.5,0),NumberSequenceKeypoint.new(1,0.5,0)})},
+					{"Rotation", NumberRange.new(90,90)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(0,0)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Bottom},
+					{"LightEmission", 0.5},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 9},
+					{"Orientation", Enum.ParticleOrientation.VelocityParallel},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,1,0),NumberSequenceKeypoint.new(1,2.70166,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Disc},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 0},
+				} }
+FXS.TSBFX[667] = { t = 666, kind = "vfx", class = "ParticleEmitter", name = "1", enabled = false, emit = 0.165, dur = 0.75,
+				mount = { part = nil, cf = CFrame.new(93.7204,439.6411,64.0173,0.9239,0,0.3827,0,1,0,-0.3827,0,0.9239) },
+				props = {
+					{"Texture", "rbxassetid://7216852799"},
+					{"Rate", 31.05},
+					{"Lifetime", NumberRange.new(0.25,0.25)},
+					{"Speed", NumberRange.new(0.001,0.001)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,10,0),
+						NumberSequenceKeypoint.new(0.12315,3.375,1),
+						NumberSequenceKeypoint.new(0.2,5.8168,1),
+						NumberSequenceKeypoint.new(0.3,5.8788,1),
+						NumberSequenceKeypoint.new(0.4,5.9191,1),
+						NumberSequenceKeypoint.new(0.5,5.9461,1),
+						NumberSequenceKeypoint.new(0.6,5.96449,1),
+						NumberSequenceKeypoint.new(0.7,5.97723,1),
+						NumberSequenceKeypoint.new(0.8,5.9864,1),
+						NumberSequenceKeypoint.new(0.9,5.99357,1),
+						NumberSequenceKeypoint.new(1,6,1),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,0.2,0)),ColorSequenceKeypoint.new(1,Color3.new(1,0.2,0))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,1,0),NumberSequenceKeypoint.new(0.164376,0.30625,0),NumberSequenceKeypoint.new(1,1,0)})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(0,0)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 1},
+					{"LightInfluence", 1},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 1},
+				} }
+FXS.TSBFX[84] = { t = 83, kind = "vfx", class = "ParticleEmitter", name = "1", enabled = false, emit = 0.165, dur = 0.7,
+				mount = { part = "B2ground", cf = CFrame.new(0,0,0,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://138001978616485"},
+					{"Rate", 77.625},
+					{"Lifetime", NumberRange.new(0.2,0.2)},
+					{"Speed", NumberRange.new(0.001,0.001)},
+					{"Size", NumberSequence.new({NumberSequenceKeypoint.new(0,3,0),NumberSequenceKeypoint.new(1,3,0)})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,0.2,0)),ColorSequenceKeypoint.new(1,Color3.new(1,0.2,0))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(-180,180)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(0,0)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 1},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.Grid4x4},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 10},
+				} }
+FXS.TSBFX[195] = { t = 194, kind = "vfx", class = "Beam", name = "1", enabled = true,
+				mount = { part = nil, cf = CFrame.new(-0.1769,13.0445,3.2879,0.6078,-0.5799,-0.5425,-0.656,-0.7516,0.0685,-0.4475,0.3142,-0.8373) },
+				att0 = { part = nil, cf = CFrame.new(13.8425,12.7196,28.3851,0.6078,-0.5799,-0.5425,-0.656,-0.7516,0.0685,-0.4475,0.3142,-0.8373) },
+				att1 = { part = nil, cf = CFrame.new(-20.4896,17.0558,-24.606,0.6078,-0.5799,-0.5425,-0.656,-0.7516,0.0685,-0.4475,0.3142,-0.8373) },
+				props = {
+					{"Texture", "rbxassetid://16845069398"},
+					{"TextureLength", 127.5},
+					{"TextureMode", Enum.TextureMode.Static},
+					{"TextureSpeed", 0},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(0.164706,0.27451,1)),ColorSequenceKeypoint.new(1,Color3.new(0.164706,0.27451,1))})},
+					{"Transparency", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,1,0),
+						NumberSequenceKeypoint.new(0.240648,0.69375,0),
+						NumberSequenceKeypoint.new(0.366584,0.0625,0),
+						NumberSequenceKeypoint.new(0.437656,0,0),
+						NumberSequenceKeypoint.new(0.509975,0.08125,0),
+						NumberSequenceKeypoint.new(0.638404,0.575,0),
+						NumberSequenceKeypoint.new(1,1,0),
+					})},
+					{"LightEmission", 1},
+					{"LightInfluence", 0},
+					{"Width0", 0},
+					{"Width1", 0},
+					{"Segments", 100},
+					{"CurveSize0", 45},
+					{"CurveSize1", -45},
+					{"FaceCamera", true},
+					{"ZOffset", 0},
+				} }
+FXS.TSBFX[241] = { t = 240, kind = "vfx", class = "Beam", name = "1", enabled = true,
+				mount = { part = nil, cf = CFrame.new(0,0,0,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://82509648034229"},
+					{"TextureLength", 1.5},
+					{"TextureMode", Enum.TextureMode.Stretch},
+					{"TextureSpeed", 9},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(0,0,0)),ColorSequenceKeypoint.new(1,Color3.new(0,0,0))})},
+					{"Transparency", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,1,0),
+						NumberSequenceKeypoint.new(0.0985037,0.85,0),
+						NumberSequenceKeypoint.new(0.599196,0.925,0),
+						NumberSequenceKeypoint.new(0.774799,0.9875,0),
+						NumberSequenceKeypoint.new(1,1,0),
+						NumberSequenceKeypoint.new(1,1,0),
+					})},
+					{"LightEmission", 1},
+					{"LightInfluence", 0},
+					{"Width0", 20.1765},
+					{"Width1", 102},
+					{"Segments", 20},
+					{"CurveSize0", 12.75},
+					{"CurveSize1", -6.7255},
+					{"FaceCamera", false},
+					{"ZOffset", 1.2},
+				} }
+FXS.TSBFX[775] = { t = 774, kind = "vfx", class = "Beam", name = "1", enabled = true,
+				mount = { part = nil, cf = CFrame.new(0,0,0,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://105858534624262"},
+					{"TextureLength", 0.2},
+					{"TextureMode", Enum.TextureMode.Stretch},
+					{"TextureSpeed", 9},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(0,0,0)),ColorSequenceKeypoint.new(1,Color3.new(0,0,0))})},
+					{"Transparency", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,1,0),
+						NumberSequenceKeypoint.new(0.178284,0.8,0),
+						NumberSequenceKeypoint.new(0.337802,0.075,0),
+						NumberSequenceKeypoint.new(0.446381,0.825,0),
+						NumberSequenceKeypoint.new(0.774799,0.9875,0),
+						NumberSequenceKeypoint.new(1,1,0),
+						NumberSequenceKeypoint.new(1,1,0),
+					})},
+					{"LightEmission", 1},
+					{"LightInfluence", 0},
+					{"Width0", 20.1765},
+					{"Width1", 16.8138},
+					{"Segments", 15},
+					{"CurveSize0", 12.75},
+					{"CurveSize1", -6.7255},
+					{"FaceCamera", false},
+					{"ZOffset", 0},
+				} }
+
+FXS.TSBFX[2402] = { t = 2401, kind = "vfx", class = "ParticleEmitter", name = "2", enabled = false, emit = 1.32, dur = 1.7,
+				mount = { part = nil, cf = CFrame.new(0,0,0,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://14235955225"},
+					{"Rate", 18.63},
+					{"Lifetime", NumberRange.new(0.1,1.2)},
+					{"Speed", NumberRange.new(0.0153866,0.0153866)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,5.12886),
+						NumberSequenceKeypoint.new(0.1,5.16242,5.12886),
+						NumberSequenceKeypoint.new(0.2,7.46331,5.12886),
+						NumberSequenceKeypoint.new(0.3,9.01205,5.12886),
+						NumberSequenceKeypoint.new(0.4,10.1514,5.12886),
+						NumberSequenceKeypoint.new(0.5,11.0173,5.12886),
+						NumberSequenceKeypoint.new(0.6,11.6787,5.12886),
+						NumberSequenceKeypoint.new(0.7,12.1745,5.12886),
+						NumberSequenceKeypoint.new(0.8,12.5267,5.12886),
+						NumberSequenceKeypoint.new(0.9,12.7444,5.12886),
+						NumberSequenceKeypoint.new(1,12.8221,5.12886),
+						NumberSequenceKeypoint.new(1,12.8221,5.12886),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(0.333035,0.315809,0.298583)),ColorSequenceKeypoint.new(1,Color3.new(0.333035,0.315809,0.298583))})},
+					{"Transparency", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.1,0.460498,0),
+						NumberSequenceKeypoint.new(0.2,0.640579,0),
+						NumberSequenceKeypoint.new(0.3,0.753087,0),
+						NumberSequenceKeypoint.new(0.4,0.830845,0),
+						NumberSequenceKeypoint.new(0.5,0.886781,0),
+						NumberSequenceKeypoint.new(0.6,0.92754,0),
+						NumberSequenceKeypoint.new(0.7,0.957058,0),
+						NumberSequenceKeypoint.new(0.8,0.977883,0),
+						NumberSequenceKeypoint.new(0.9,0.991774,0),
+						NumberSequenceKeypoint.new(1,1,0),
+					})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(0,0)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 1},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 0.1},
+				} }
+FXS.TSBFX[1436] = { t = 1435, kind = "vfx", class = "ParticleEmitter", name = "111", enabled = false, emit = 1.65, dur = 1.3,
+				mount = { part = "Neon", cf = CFrame.new(0,0,0,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://16879808635"},
+					{"Rate", 0},
+					{"Lifetime", NumberRange.new(0.5,0.8)},
+					{"Speed", NumberRange.new(151.577,505.256)},
+					{"Size", NumberSequence.new({NumberSequenceKeypoint.new(0,3.41048,0.97469),NumberSequenceKeypoint.new(1,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(0,1,0.54902)),ColorSequenceKeypoint.new(1,Color3.new(0,1,0.54902))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(-45,45)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 8},
+					{"EmissionDirection", Enum.NormalId.Front},
+					{"LightEmission", 1},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0.2},
+					{"Orientation", Enum.ParticleOrientation.FacingCamera},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 3},
+				} }
+FXS.TSBFX[2044] = { t = 2043, kind = "vfx", class = "ParticleEmitter", name = "2", enabled = false, emit = 0.33, dur = 0.6,
+				mount = { part = nil, cf = CFrame.new(-0.9608,2.499,-6.5242,-1,0,0,0,1,0,0,0,-1) },
+				props = {
+					{"Texture", "rbxassetid://13553050928"},
+					{"Rate", 31.05},
+					{"Lifetime", NumberRange.new(0.05,0.1)},
+					{"Speed", NumberRange.new(50,100)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,5,3.5),
+						NumberSequenceKeypoint.new(0.132626,8.9375,1.0625),
+						NumberSequenceKeypoint.new(0.454244,0.9375,0.9375),
+						NumberSequenceKeypoint.new(0.559019,8.4375,1.25828),
+						NumberSequenceKeypoint.new(1,5,2.9375),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(0.592157,0.403922,1)),ColorSequenceKeypoint.new(1,Color3.new(0.592157,0.403922,1))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(-180,180)},
+					{"RotSpeed", NumberRange.new(5000,5000)},
+					{"SpreadAngle", Vector2.new(360,360)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 0},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.Grid4x4},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 10},
+				} }
+FXS.TSBFX[397] = { t = 396, kind = "vfx", class = "ParticleEmitter", name = "1", enabled = false, emit = 4.95, dur = 1,
+				mount = { part = nil, cf = CFrame.new(-263.8328,441.2527,445.2894,-0.3827,-0.9239,0,0,0,1,-0.9239,0.3827,0) },
+				props = {
+					{"Texture", "rbxassetid://18383062403"},
+					{"Rate", 31.05},
+					{"Lifetime", NumberRange.new(0.22,0.5)},
+					{"Speed", NumberRange.new(0,300)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.407792,0,0),
+						NumberSequenceKeypoint.new(0.502597,6.28415,0),
+						NumberSequenceKeypoint.new(0.633766,0,0),
+						NumberSequenceKeypoint.new(1,0,0),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,0.0941176,0.0941176)),ColorSequenceKeypoint.new(1,Color3.new(1,0.0941176,0.0941176))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(-720,720)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(200,200)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 40},
+					{"EmissionDirection", Enum.NormalId.Bottom},
+					{"LightEmission", 1},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.FacingCamera},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,3,0),NumberSequenceKeypoint.new(1,-3,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 10},
+				} }
+FXS.TSBFX[1269] = { t = 1268, kind = "vfx", class = "ParticleEmitter", name = "10", enabled = false, emit = 3.3, dur = 1,
+				mount = { part = nil, cf = CFrame.new(0,-1,0,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://93162672036347"},
+					{"Rate", 31.05},
+					{"Lifetime", NumberRange.new(0.5,0.5)},
+					{"Speed", NumberRange.new(30,30)},
+					{"Size", NumberSequence.new({NumberSequenceKeypoint.new(0,0.1,0),NumberSequenceKeypoint.new(1,0.1,0)})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(0,0,0)),ColorSequenceKeypoint.new(1,Color3.new(0,0,0))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,1,0)})},
+					{"Rotation", NumberRange.new(180,180)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(720,-720)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 15},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 0},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityParallel},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,-2,0),NumberSequenceKeypoint.new(1,-2,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.Grid4x4},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 10},
+				} }
+FXS.TSBFX[2479] = { t = 2478, kind = "vfx", class = "ParticleEmitter", name = "2", enabled = false, emit = 0.33, dur = 0.9,
+				mount = { part = nil, cf = CFrame.new(0,-1,0,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://90279745601684"},
+					{"Rate", 31.05},
+					{"Lifetime", NumberRange.new(0.3,0.4)},
+					{"Speed", NumberRange.new(0.001,0.001)},
+					{"Size", NumberSequence.new({NumberSequenceKeypoint.new(0,1,0),NumberSequenceKeypoint.new(0.10518,2.5,0.5),NumberSequenceKeypoint.new(1,1.6875,0)})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(0,0,0)),ColorSequenceKeypoint.new(1,Color3.new(0,0,0))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(0.754757,0,0),NumberSequenceKeypoint.new(1,1,0)})},
+					{"Rotation", NumberRange.new(180,180)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(720,-720)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 0},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.Grid4x4},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 6.26},
+				} }
+FXS.TSBFX[2043] = { t = 2042, kind = "vfx", class = "ParticleEmitter", name = "2", enabled = false, emit = 0.66, dur = 0.9,
+				mount = { part = nil, cf = CFrame.new(0,0,0,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://17888049434"},
+					{"Rate", 31.05},
+					{"Lifetime", NumberRange.new(0.2,0.4)},
+					{"Speed", NumberRange.new(0.0111045,0.0111045)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.1,2.82675,2.82675),
+						NumberSequenceKeypoint.new(0.2,4.35316,3.41676),
+						NumberSequenceKeypoint.new(0.3,5.64263,3.41676),
+						NumberSequenceKeypoint.new(0.4,6.81263,3.41676),
+						NumberSequenceKeypoint.new(0.5,7.90803,3.41676),
+						NumberSequenceKeypoint.new(0.6,8.95152,3.41676),
+						NumberSequenceKeypoint.new(0.7,9.95642,3.41676),
+						NumberSequenceKeypoint.new(0.8,10.9313,3.41676),
+						NumberSequenceKeypoint.new(0.9,11.882,3.41676),
+						NumberSequenceKeypoint.new(1,12.8128,3.41676),
+						NumberSequenceKeypoint.new(1,12.8128,3.41676),
+					})},
+					{"Color", ColorSequence.new({
+						ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),
+						ColorSequenceKeypoint.new(0.1,Color3.new(0.47451,0.47451,0.47451)),
+						ColorSequenceKeypoint.new(0.5,Color3.new(0.47451,0.47451,0.47451)),
+						ColorSequenceKeypoint.new(1,Color3.new(0.47451,0.47451,0.47451)),
+					})},
+					{"Transparency", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.0912,0,0),
+						NumberSequenceKeypoint.new(0.2592,0.100529,0),
+						NumberSequenceKeypoint.new(0.32,0.476191,0),
+						NumberSequenceKeypoint.new(0.4816,0.777778,0),
+						NumberSequenceKeypoint.new(0.6608,0.899471,0),
+						NumberSequenceKeypoint.new(1,1,0),
+					})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(-5,5)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 1},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 0.5},
+				} }
+FXS.TSBFX[2743] = { t = 2742, kind = "vfx", class = "ParticleEmitter", name = "3", enabled = false, emit = 0.264, dur = 0.744375,
+				mount = { part = nil, cf = CFrame.new(0,0,0,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://17849401226"},
+					{"Rate", 31.05},
+					{"Lifetime", NumberRange.new(0.146625,0.244375)},
+					{"Speed", NumberRange.new(0.0111045,0.0111045)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.1,4.1459,3.41676),
+						NumberSequenceKeypoint.new(0.2,6.38464,3.41676),
+						NumberSequenceKeypoint.new(0.3,8.27586,3.41676),
+						NumberSequenceKeypoint.new(0.4,9.99186,3.41676),
+						NumberSequenceKeypoint.new(0.5,11.5984,3.41676),
+						NumberSequenceKeypoint.new(0.6,13.1289,3.41676),
+						NumberSequenceKeypoint.new(0.7,14.6027,3.41676),
+						NumberSequenceKeypoint.new(0.8,16.0326,3.41676),
+						NumberSequenceKeypoint.new(0.9,17.427,3.41676),
+						NumberSequenceKeypoint.new(1,18.7922,3.41676),
+						NumberSequenceKeypoint.new(1,18.7922,3.41676),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})},
+					{"Transparency", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.2208,0.100529,0),
+						NumberSequenceKeypoint.new(0.3344,0.571429,0),
+						NumberSequenceKeypoint.new(0.4784,0.78836,0),
+						NumberSequenceKeypoint.new(1,1,0),
+					})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(22,22)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 1},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 1},
+				} }
+FXS.TSBFX[604] = { t = 603, kind = "vfx", class = "ParticleEmitter", name = "1", enabled = false, emit = 0.1, dur = 3.2,
+				mount = { part = nil, cf = CFrame.new(0,0,0,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://17356769362"},
+					{"Rate", 0.5},
+					{"Lifetime", NumberRange.new(2.7,2.7)},
+					{"Speed", NumberRange.new(7.48852e-05,7.48852e-05)},
+					{"Size", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(0.0005,31.8818,0),NumberSequenceKeypoint.new(1,32.0595,0)})},
+					{"Color", ColorSequence.new({
+						ColorSequenceKeypoint.new(0,Color3.new(1,0.14902,0.0901961)),
+						ColorSequenceKeypoint.new(0.0519031,Color3.new(1,0.14902,0.0901961)),
+						ColorSequenceKeypoint.new(0.107266,Color3.new(0.121569,0.0156863,0.0117647)),
+						ColorSequenceKeypoint.new(1,Color3.new(0,0,0)),
+					})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(0.371429,0.76875,0),NumberSequenceKeypoint.new(1,1,0)})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(0,0)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 0},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(16,16)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 35},
+				} }
+FXS.TSBFX[25] = { t = 24, kind = "vfx", class = "ParticleEmitter", name = "0.", enabled = false, emit = 4.125, dur = 4.5,
+				mount = { part = nil, cf = CFrame.new(-30.6,3.1635,461.7,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://14383158032"},
+					{"Rate", 0},
+					{"Lifetime", NumberRange.new(2,4)},
+					{"Speed", NumberRange.new(100,400)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,5,5),
+						NumberSequenceKeypoint.new(0.1,23.6353,5),
+						NumberSequenceKeypoint.new(0.2,29.6987,5),
+						NumberSequenceKeypoint.new(0.3,33.3933,5),
+						NumberSequenceKeypoint.new(0.4,35.8593,5),
+						NumberSequenceKeypoint.new(0.5,37.5417,5),
+						NumberSequenceKeypoint.new(0.6,38.6715,5),
+						NumberSequenceKeypoint.new(0.7,39.39,5),
+						NumberSequenceKeypoint.new(0.8,39.7958,5),
+						NumberSequenceKeypoint.new(0.9,39.9696,5),
+						NumberSequenceKeypoint.new(1,40,5),
+						NumberSequenceKeypoint.new(1,40,5),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(0.392583,0.63125,0),NumberSequenceKeypoint.new(1,1,0)})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(90,90)},
+					{"Acceleration", Vector3.new(0,19.2,0)},
+					{"Drag", 5},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 0},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0.1},
+					{"Orientation", Enum.ParticleOrientation.FacingCamera},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 0.8},
+				} }
+FXS.TSBFX[516] = { t = 515, kind = "vfx", class = "ParticleEmitter", name = "1", enabled = false, emit = 0.165, dur = 1,
+				mount = { part = "Fireemit", cf = CFrame.new(0,9.9409,0,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://11843276133"},
+					{"Rate", 7.7625},
+					{"Lifetime", NumberRange.new(0.5,0.5)},
+					{"Speed", NumberRange.new(200,200)},
+					{"Size", NumberSequence.new({NumberSequenceKeypoint.new(0,30,0),NumberSequenceKeypoint.new(1,30,0)})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,0.14902,0)),ColorSequenceKeypoint.new(1,Color3.new(1,0,0))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(-90,-90)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(0,0)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 10},
+					{"EmissionDirection", Enum.NormalId.Bottom},
+					{"LightEmission", 0.6},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 1},
+					{"Orientation", Enum.ParticleOrientation.VelocityParallel},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.Grid4x4},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 10},
+				} }
+FXS.TSBFX[732] = { t = 731, kind = "vfx", class = "ParticleEmitter", name = "1", enabled = false, emit = 0.165, dur = 0.6,
+				mount = { part = "Fireemit", cf = CFrame.new(0,9.9409,0,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://10365553156"},
+					{"Rate", 31.05},
+					{"Lifetime", NumberRange.new(0.1,0.1)},
+					{"Speed", NumberRange.new(700,700)},
+					{"Size", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(0.07308,31.8653,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,0.423529,0.0117647)),ColorSequenceKeypoint.new(1,Color3.new(1,0.117647,0))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(-90,-90)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(0,0)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 5},
+					{"EmissionDirection", Enum.NormalId.Bottom},
+					{"LightEmission", 1},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 1},
+					{"Orientation", Enum.ParticleOrientation.VelocityParallel},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.0629973,0,0),
+						NumberSequenceKeypoint.new(0.217507,0.8625,0),
+						NumberSequenceKeypoint.new(0.550398,0.5625,0),
+						NumberSequenceKeypoint.new(1,1.5375,0),
+					})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 10},
+				} }
+
+FXS.TSBFX[2589] = { t = 2588, kind = "vfx", class = "ParticleEmitter", name = "25", enabled = false, emit = 4.125, dur = 2.5,
+				mount = { part = "ex", cf = CFrame.new(0,0,0,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://7216854921"},
+					{"Rate", 31.05},
+					{"Lifetime", NumberRange.new(1,2)},
+					{"Speed", NumberRange.new(20,100)},
+					{"Size", NumberSequence.new({NumberSequenceKeypoint.new(0,4.4375,2.125),NumberSequenceKeypoint.new(0.217891,8.87141,3.03759),NumberSequenceKeypoint.new(1,11.6583,1.3125)})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(0.352941,0.764706,1)),ColorSequenceKeypoint.new(1,Color3.new(0.352941,0.764706,1))})},
+					{"Transparency", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,1,0),
+						NumberSequenceKeypoint.new(0.439655,0.3,0),
+						NumberSequenceKeypoint.new(0.702918,0.35625,0),
+						NumberSequenceKeypoint.new(1,1,0),
+					})},
+					{"Rotation", NumberRange.new(-180,180)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(80,1000)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 5},
+					{"EmissionDirection", Enum.NormalId.Back},
+					{"LightEmission", 1},
+					{"LightInfluence", 1},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.FacingCamera},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(9.6,9.6)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 1},
+				} }
+FXS.TSBFX[16] = { t = 15, kind = "vfx", class = "ParticleEmitter", name = "0", enabled = false, emit = 0, dur = 0.557672,
+				mount = { part = "Part", cf = CFrame.new(0,0,0,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://16879840263"},
+					{"Rate", 0},
+					{"Lifetime", NumberRange.new(0.0196608,0.0576717)},
+					{"Speed", NumberRange.new(4.21524,27.0882)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.1,5.24096,2.60815),
+						NumberSequenceKeypoint.new(0.380496,0,0),
+						NumberSequenceKeypoint.new(0.576496,0,0),
+						NumberSequenceKeypoint.new(0.73,4.6988,1.23544),
+						NumberSequenceKeypoint.new(1,5.72289,1.78453),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(0,0,0)),ColorSequenceKeypoint.new(1,Color3.new(0,0,0))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(90,90)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(0,0)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 57.2205},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", -2},
+					{"LightInfluence", 0},
+					{"LockedToPart", true},
+					{"ZOffset", 2},
+					{"Orientation", Enum.ParticleOrientation.VelocityParallel},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 0.7},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(0.140898,1.725,0.498431),NumberSequenceKeypoint.new(1,2.775,0.225)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(3.8147,3.8147)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 1},
+				} }
+FXS.TSBFX[786] = { t = 785, kind = "vfx", class = "ParticleEmitter", name = "1", enabled = false, emit = 0.165, dur = 0.57,
+				mount = { part = nil, cf = CFrame.new(231.4676,2.5,-325.1809,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://16984987413"},
+					{"Rate", 31.05},
+					{"Lifetime", NumberRange.new(0.07,0.07)},
+					{"Speed", NumberRange.new(0.001,0.001)},
+					{"Size", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(0.161141,5.1875,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(-79,180)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(0,0)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 1},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.FacingCamera},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.Grid4x4},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 3.79},
+				} }
+
+-- ===== your uploaded effects (Recorder++ files): kept in their own colours, scaled up for the big skeleton =====
+FXS.TSBFX[9001] = { keep = true, t = 0, kind = "vfx", class = "ParticleEmitter", name = "0011", enabled = false, emit = 2, dur = 0.788562,
+				mount = { part = nil, cf = CFrame.new(0,1,-4,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://17006200673"},
+					{"Rate", 17.8424},
+					{"Lifetime", NumberRange.new(0.164259,0.288562)},
+					{"Speed", NumberRange.new(0.0102789,0.0102789)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,4.60877),
+						NumberSequenceKeypoint.new(0.333333,8.42529,4.60877),
+						NumberSequenceKeypoint.new(0.666667,12.3676,4.60877),
+						NumberSequenceKeypoint.new(1,14.9785,4.60877),
+						NumberSequenceKeypoint.new(1,14.9785,4.60877),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0.855615,0),NumberSequenceKeypoint.new(1,0.925,0)})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(10,10)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 0.5},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 0.9},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.Grid4x4},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(0.892121,0.892121)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 0.25},
+				} }
+FXS.TSBFX[9002] = { keep = true, t = 0, kind = "vfx", class = "ParticleEmitter", name = "0011", enabled = false, emit = 2, dur = 0.788562,
+				mount = { part = nil, cf = CFrame.new(0,1,-4,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://17006200673"},
+					{"Rate", 17.8424},
+					{"Lifetime", NumberRange.new(0.164259,0.288562)},
+					{"Speed", NumberRange.new(0.0246695,0.0246695)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,11.061),
+						NumberSequenceKeypoint.new(0.333333,20.2207,11.061),
+						NumberSequenceKeypoint.new(0.666667,29.6822,11.061),
+						NumberSequenceKeypoint.new(1,35.9484,11.061),
+						NumberSequenceKeypoint.new(1,35.9484,11.061),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0.43125,0),NumberSequenceKeypoint.new(1,1,0)})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(10,10)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 0.5},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 0.9},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.Grid4x4},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(0.892121,0.892121)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 0.25},
+				} }
+FXS.TSBFX[9003] = { keep = true, t = 0, kind = "vfx", class = "ParticleEmitter", name = "0011", enabled = false, emit = 2, dur = 0.788562,
+				mount = { part = nil, cf = CFrame.new(0,1,-4,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://17006200673"},
+					{"Rate", 17.8424},
+					{"Lifetime", NumberRange.new(0.164259,0.288562)},
+					{"Speed", NumberRange.new(0.0128487,0.0128487)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,5.76096),
+						NumberSequenceKeypoint.new(0.333333,10.5316,5.76096),
+						NumberSequenceKeypoint.new(0.666667,15.4595,5.76096),
+						NumberSequenceKeypoint.new(1,18.7231,5.76096),
+						NumberSequenceKeypoint.new(1,18.7231,5.76096),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0.855615,0),NumberSequenceKeypoint.new(1,0.925,0)})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(10,10)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 0.5},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 0.9},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.Grid4x4},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(0.892121,0.892121)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 0.25},
+				} }
+FXS.TSBFX[9004] = { keep = true, t = 0, kind = "vfx", class = "ParticleEmitter", name = "0011", enabled = false, emit = 2, dur = 1.07712,
+				mount = { part = nil, cf = CFrame.new(0,1,-4,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://17006200673"},
+					{"Rate", 8.92121},
+					{"Lifetime", NumberRange.new(0.328517,0.577125)},
+					{"Speed", NumberRange.new(0.0113358,0.0113358)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,10.1652),
+						NumberSequenceKeypoint.new(0.333333,18.5831,10.1652),
+						NumberSequenceKeypoint.new(0.666667,27.2784,10.1652),
+						NumberSequenceKeypoint.new(1,33.037,10.1652),
+						NumberSequenceKeypoint.new(1,33.037,10.1652),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0.855615,0),NumberSequenceKeypoint.new(1,0.925,0)})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(10,10)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 0.5},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 0.9},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.Grid4x4},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(0.44606,0.44606)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 0.25},
+				} }
+FXS.TSBFX[9005] = { keep = true, t = 0, kind = "vfx", class = "ParticleEmitter", name = "0011", enabled = false, emit = 2, dur = 0.788562,
+				mount = { part = nil, cf = CFrame.new(0,1,-4,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://17006200673"},
+					{"Rate", 17.8424},
+					{"Lifetime", NumberRange.new(0.164259,0.288562)},
+					{"Speed", NumberRange.new(0.00822316,0.00822316)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,3.68701),
+						NumberSequenceKeypoint.new(0.333333,6.74023,3.68701),
+						NumberSequenceKeypoint.new(0.666667,9.89408,3.68701),
+						NumberSequenceKeypoint.new(1,11.9828,3.68701),
+						NumberSequenceKeypoint.new(1,11.9828,3.68701),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0.855615,0),NumberSequenceKeypoint.new(1,0.925,0)})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(10,10)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 0.5},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 0.9},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.Grid4x4},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(0.892121,0.892121)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 0.25},
+				} }
+FXS.TSBFX[9006] = { keep = true, t = 0, kind = "vfx", class = "ParticleEmitter", name = "2", enabled = false, emit = 11, dur = 2.17746,
+				mount = { part = nil, cf = CFrame.new(0,1,-4,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://17299003057"},
+					{"Rate", 0.164607},
+					{"Lifetime", NumberRange.new(0.447324,1.67746)},
+					{"Speed", NumberRange.new(0,146.699)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,21.9587),
+						NumberSequenceKeypoint.new(0.1,17.9579,21.9587),
+						NumberSequenceKeypoint.new(0.2,32.1965,21.9587),
+						NumberSequenceKeypoint.new(0.3,43.2314,21.9587),
+						NumberSequenceKeypoint.new(0.4,51.5231,21.9587),
+						NumberSequenceKeypoint.new(0.5,57.4918,21.9587),
+						NumberSequenceKeypoint.new(0.6,61.5301,21.9587),
+						NumberSequenceKeypoint.new(0.7,64.0142,21.9587),
+						NumberSequenceKeypoint.new(0.8,65.314,21.9587),
+						NumberSequenceKeypoint.new(0.9,65.8041,21.9587),
+						NumberSequenceKeypoint.new(1,65.876,21.9587),
+						NumberSequenceKeypoint.new(1,65.876,21.9587),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})},
+					{"Transparency", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0.5,0),
+						NumberSequenceKeypoint.new(0.1,0.579959,0),
+						NumberSequenceKeypoint.new(0.2,0.655537,0),
+						NumberSequenceKeypoint.new(0.3,0.726212,0),
+						NumberSequenceKeypoint.new(0.4,0.791339,0),
+						NumberSequenceKeypoint.new(0.5,0.850108,0),
+						NumberSequenceKeypoint.new(0.6,0.901479,0),
+						NumberSequenceKeypoint.new(0.7,0.94408,0),
+						NumberSequenceKeypoint.new(0.8,0.976081,0),
+						NumberSequenceKeypoint.new(0.9,0.995136,0),
+						NumberSequenceKeypoint.new(1,1,0),
+					})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(-86.7064,86.7064)},
+					{"SpreadAngle", Vector2.new(19,19)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 2.31217},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 1},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(0.372103,0.372103)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 1},
+				} }
+FXS.TSBFX[9007] = { keep = true, t = 0, kind = "vfx", class = "ParticleEmitter", name = "2x", enabled = false, emit = 2, dur = 2.95212,
+				mount = { part = nil, cf = CFrame.new(0,1,-4,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://8904012224"},
+					{"Rate", 30.5858},
+					{"Lifetime", NumberRange.new(0.408687,2.45212)},
+					{"Speed", NumberRange.new(0.0516438,0.0516438)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.0544872,8.06596,5.49986),
+						NumberSequenceKeypoint.new(0.189103,14.2114,9.0156),
+						NumberSequenceKeypoint.new(0.398077,18.8205,9.5659),
+						NumberSequenceKeypoint.new(0.632692,22.0853,9.86772),
+						NumberSequenceKeypoint.new(1,26.5024,11.4206),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(0.188235,0.188235,0.188235)),ColorSequenceKeypoint.new(1,Color3.new(0.188235,0.188235,0.188235))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,1,0),NumberSequenceKeypoint.new(0.0846154,0.7375,0.083156),NumberSequenceKeypoint.new(1,1,0)})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(18.3515,122.343)},
+					{"SpreadAngle", Vector2.new(45,45)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 1},
+					{"LightInfluence", 0.15},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 0.9},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(1.22343,1.22343)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 1},
+				} }
+FXS.TSBFX[9008] = { keep = true, t = 0, kind = "vfx", class = "ParticleEmitter", name = "3", enabled = false, emit = 6, dur = 0.908687,
+				mount = { part = nil, cf = CFrame.new(0,1,-4,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://8048608283"},
+					{"Rate", 12.2343},
+					{"Lifetime", NumberRange.new(0.0817374,0.408687)},
+					{"Speed", NumberRange.new(0.087696,0.087696)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.0606,8.31817,3.38859),
+						NumberSequenceKeypoint.new(0.3226,23.3248,4.02698),
+						NumberSequenceKeypoint.new(1,43.139,4.84084),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(0.188235,0.188235,0.188235)),ColorSequenceKeypoint.new(1,Color3.new(0.188235,0.188235,0.188235))})},
+					{"Transparency", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.136977,0.06875,0.0183736),
+						NumberSequenceKeypoint.new(0.241306,0.30625,0.0244736),
+						NumberSequenceKeypoint.new(0.30873,0.6,0.0287113),
+						NumberSequenceKeypoint.new(0.407381,0.76875,0.0283544),
+						NumberSequenceKeypoint.new(0.522335,0.85,0.0370974),
+						NumberSequenceKeypoint.new(1,1,0),
+					})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(13,13)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 1},
+					{"LightInfluence", 0.1},
+					{"LockedToPart", false},
+					{"ZOffset", 0.2},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 0.7},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(1.22343,1.22343)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 1},
+				} }
+FXS.TSBFX[9009] = { keep = true, t = 0, kind = "vfx", class = "ParticleEmitter", name = "4wardwind", enabled = false, emit = 4.725, dur = 0.715938,
+				mount = { part = nil, cf = CFrame.new(0,1,-4,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "http://www.roblox.com/asset/?id=13441431841"},
+					{"Rate", 143.546},
+					{"Lifetime", NumberRange.new(0.123393,0.215938)},
+					{"Speed", NumberRange.new(0.00513152,0.00513152)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,3.31255),
+						NumberSequenceKeypoint.new(0.1,7.17485,3.31255),
+						NumberSequenceKeypoint.new(0.2,11.888,3.31255),
+						NumberSequenceKeypoint.new(0.3,15.2707,3.31255),
+						NumberSequenceKeypoint.new(0.4,17.7812,3.31255),
+						NumberSequenceKeypoint.new(0.5,19.6587,3.31255),
+						NumberSequenceKeypoint.new(0.6,21.0465,3.31255),
+						NumberSequenceKeypoint.new(0.7,22.038,3.31255),
+						NumberSequenceKeypoint.new(0.8,22.697,3.31255),
+						NumberSequenceKeypoint.new(0.9,23.0694,3.31255),
+						NumberSequenceKeypoint.new(1,23.1879,3.31255),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})},
+					{"Transparency", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.1,0.322833,0),
+						NumberSequenceKeypoint.new(0.2,0.539543,0),
+						NumberSequenceKeypoint.new(0.3,0.691059,0),
+						NumberSequenceKeypoint.new(0.4,0.798594,0),
+						NumberSequenceKeypoint.new(0.5,0.874758,0),
+						NumberSequenceKeypoint.new(0.6,0.92773,0),
+						NumberSequenceKeypoint.new(0.7,0.963151,0),
+						NumberSequenceKeypoint.new(0.8,0.985092,0),
+						NumberSequenceKeypoint.new(0.9,0.996596,0),
+						NumberSequenceKeypoint.new(1,1,0),
+					})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(243.125,972.5)},
+					{"SpreadAngle", Vector2.new(366,366)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 1},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(3.24167,3.24167)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 2},
+				} }
+FXS.TSBFX[9010] = { keep = true, t = 0, kind = "vfx", class = "ParticleEmitter", name = "4wardwind", enabled = false, emit = 8.1, dur = 0.978571,
+				mount = { part = nil, cf = CFrame.new(0,1,-4,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "http://www.roblox.com/asset/?id=13441431841"},
+					{"Rate", 60.48},
+					{"Lifetime", NumberRange.new(0.214286,0.478571)},
+					{"Speed", NumberRange.new(112.863,451.452)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,7.47781),
+						NumberSequenceKeypoint.new(0.1,6.88175,7.47781),
+						NumberSequenceKeypoint.new(0.2,11.3823,7.47781),
+						NumberSequenceKeypoint.new(0.3,14.6264,7.47781),
+						NumberSequenceKeypoint.new(0.4,17.0523,7.47781),
+						NumberSequenceKeypoint.new(0.5,18.8846,7.47781),
+						NumberSequenceKeypoint.new(0.6,20.2552,7.47781),
+						NumberSequenceKeypoint.new(0.7,21.2484,7.47781),
+						NumberSequenceKeypoint.new(0.8,21.92,7.47781),
+						NumberSequenceKeypoint.new(0.9,22.3073,7.47781),
+						NumberSequenceKeypoint.new(1,22.4334,7.47781),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})},
+					{"Transparency", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.1,0.322833,0),
+						NumberSequenceKeypoint.new(0.2,0.539543,0),
+						NumberSequenceKeypoint.new(0.3,0.691059,0),
+						NumberSequenceKeypoint.new(0.4,0.798594,0),
+						NumberSequenceKeypoint.new(0.5,0.874758,0),
+						NumberSequenceKeypoint.new(0.6,0.92773,0),
+						NumberSequenceKeypoint.new(0.7,0.963151,0),
+						NumberSequenceKeypoint.new(0.8,0.985092,0),
+						NumberSequenceKeypoint.new(0.9,0.996596,0),
+						NumberSequenceKeypoint.new(1,1,0),
+					})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(-621.6,621.6)},
+					{"SpreadAngle", Vector2.new(4,4)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 68.3594},
+					{"EmissionDirection", Enum.NormalId.Front},
+					{"LightEmission", 1},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(2.34748,2.34748)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 0.15},
+				} }
+FXS.TSBFX[9011] = { keep = true, t = 0, kind = "vfx", class = "Beam", name = "BeamFixed fancy coloured", enabled = false, dur = 2,
+				mount = { part = nil, cf = CFrame.new(-3,1,-4,1,0,0,0,1,0,0,0,1) },
+				att0 = { part = nil, cf = CFrame.new(-3,1,-4,1,0,0,0,1,0,0,0,1) },
+				att1 = { part = nil, cf = CFrame.new(3,1,-4,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://135363279337264"},
+					{"TextureLength", 0.25},
+					{"TextureMode", Enum.TextureMode.Stretch},
+					{"TextureSpeed", 1},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,0.121569,0.0588235)),ColorSequenceKeypoint.new(1,Color3.new(1,0.121569,0.0588235))})},
+					{"Transparency", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,1,0),
+						NumberSequenceKeypoint.new(0.0873016,0,0),
+						NumberSequenceKeypoint.new(0.371882,0,0),
+						NumberSequenceKeypoint.new(0.716553,0.1875,0),
+						NumberSequenceKeypoint.new(1,1,0),
+					})},
+					{"LightEmission", 0},
+					{"LightInfluence", 0},
+					{"Width0", 1},
+					{"Width1", 7},
+					{"Segments", 10},
+					{"CurveSize0", 1},
+					{"CurveSize1", 3},
+					{"FaceCamera", true},
+					{"ZOffset", 0},
+				} }
+FXS.TSBFX[9012] = { keep = true, t = 0, kind = "vfx", class = "ParticleEmitter", name = "Blurred Flare", enabled = false, emit = 15, dur = 0.8,
+				mount = { part = nil, cf = CFrame.new(0,1,-4,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://107264993528590"},
+					{"Rate", 15},
+					{"Lifetime", NumberRange.new(0.2,0.3)},
+					{"Speed", NumberRange.new(0,0)},
+					{"Size", NumberSequence.new({NumberSequenceKeypoint.new(0,39.8131,0),NumberSequenceKeypoint.new(1,39.8131,0)})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,0.301961,0.164706)),ColorSequenceKeypoint.new(1,Color3.new(1,0.301961,0.164706))})},
+					{"Transparency", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,1,0),
+						NumberSequenceKeypoint.new(0.201903,0.7875,0),
+						NumberSequenceKeypoint.new(0.32611,0.75,0),
+						NumberSequenceKeypoint.new(0.502114,0.76875,0),
+						NumberSequenceKeypoint.new(1,1,0),
+					})},
+					{"Rotation", NumberRange.new(0,0)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(0,0)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 1},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 3},
+					{"Orientation", Enum.ParticleOrientation.FacingCamera},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 1},
+				} }
+FXS.TSBFX[9013] = { keep = true, t = 0, kind = "vfx", class = "ParticleEmitter", name = "Charging", enabled = false, emit = 4, dur = 0.7,
+				mount = { part = nil, cf = CFrame.new(0,1,-4,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://18461488917"},
+					{"Rate", 40},
+					{"Lifetime", NumberRange.new(0.15,0.2)},
+					{"Speed", NumberRange.new(0,0)},
+					{"Size", NumberSequence.new({NumberSequenceKeypoint.new(0,5,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,0,0)),ColorSequenceKeypoint.new(1,Color3.new(1,0,0))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,1,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(0,0)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 2},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 1},
+					{"LightInfluence", 0.1},
+					{"LockedToPart", true},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.FacingCamera},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 15},
+				} }
+FXS.TSBFX[9014] = { keep = true, t = 0, kind = "vfx", class = "ParticleEmitter", name = "Charging", enabled = false, emit = 4, dur = 0.7,
+				mount = { part = nil, cf = CFrame.new(0,1,-4,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://18461488917"},
+					{"Rate", 40},
+					{"Lifetime", NumberRange.new(0.15,0.2)},
+					{"Speed", NumberRange.new(4,4)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,28.0054,0),
+						NumberSequenceKeypoint.new(0.248528,25.5129,4.89878),
+						NumberSequenceKeypoint.new(0.584528,18.3249,7.86944),
+						NumberSequenceKeypoint.new(1,0,0),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,0,0)),ColorSequenceKeypoint.new(1,Color3.new(1,0,0))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,1,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(1,1)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 2},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 1},
+					{"LightInfluence", 0.1},
+					{"LockedToPart", true},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.FacingCamera},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 15},
+				} }
+FXS.TSBFX[9015] = { keep = true, t = 0, kind = "vfx", class = "ParticleEmitter", name = "Fancy Shockwave", enabled = false, emit = 1.85766, dur = 1,
+				mount = { part = nil, cf = CFrame.new(0,1,-4,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://110017652984281"},
+					{"Rate", 6.539},
+					{"Lifetime", NumberRange.new(0.4,0.5)},
+					{"Speed", NumberRange.new(1.6384,1.6384)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.038654,2.12337,0),
+						NumberSequenceKeypoint.new(0.116654,4.54525,0),
+						NumberSequenceKeypoint.new(0.212654,6.63585,0),
+						NumberSequenceKeypoint.new(0.334654,8.29391,0),
+						NumberSequenceKeypoint.new(0.502654,9.4113,0),
+						NumberSequenceKeypoint.new(0.690654,10.1322,0),
+						NumberSequenceKeypoint.new(0.848654,10.6008,0),
+						NumberSequenceKeypoint.new(1,10.8134,0),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,0.262745,0.117647)),ColorSequenceKeypoint.new(1,Color3.new(1,0.262745,0.117647))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,1,0)})},
+					{"Rotation", NumberRange.new(0,360)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(1,1)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Back},
+					{"LightEmission", 1},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.FacingCamera},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.Grid4x4},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 5},
+				} }
+FXS.TSBFX[9016] = { keep = true, t = 0, kind = "vfx", class = "ParticleEmitter", name = "Flare", enabled = true, emit = 15, dur = 2,
+				mount = { part = nil, cf = CFrame.new(0,1,-4,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "http://www.roblox.com/asset/?id=5192965045"},
+					{"Rate", 20},
+					{"Lifetime", NumberRange.new(2,2)},
+					{"Speed", NumberRange.new(0,0)},
+					{"Size", NumberSequence.new({NumberSequenceKeypoint.new(0,2,0),NumberSequenceKeypoint.new(1,2,0)})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),ColorSequenceKeypoint.new(0.5,Color3.new(1,0,0)),ColorSequenceKeypoint.new(1,Color3.new(1,0,0))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(0,0)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(0,0)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 1},
+					{"LightInfluence", 0},
+					{"LockedToPart", true},
+					{"ZOffset", 3},
+					{"Orientation", Enum.ParticleOrientation.FacingCamera},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.210524,-6.89248,0),
+						NumberSequenceKeypoint.new(0.510524,-9.90711,0),
+						NumberSequenceKeypoint.new(1,-11.561,0),
+					})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 5},
+				} }
+FXS.TSBFX[9017] = { keep = true, t = 0, kind = "vfx", class = "ParticleEmitter", name = "Flash", enabled = true, emit = 1, dur = 2,
+				mount = { part = nil, cf = CFrame.new(0,1,-4,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://12993580758"},
+					{"Rate", 50.2429},
+					{"Lifetime", NumberRange.new(0.0155463,0.0310925)},
+					{"Speed", NumberRange.new(0.0020965,0.0020965)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.1,0.627648,0),
+						NumberSequenceKeypoint.new(0.2,1.22055,0),
+						NumberSequenceKeypoint.new(0.3,1.77464,0),
+						NumberSequenceKeypoint.new(0.4,2.28493,0),
+						NumberSequenceKeypoint.new(0.5,2.74513,0),
+						NumberSequenceKeypoint.new(0.6,3.1472,0),
+						NumberSequenceKeypoint.new(0.7,3.48056,0),
+						NumberSequenceKeypoint.new(0.8,3.73109,0),
+						NumberSequenceKeypoint.new(0.9,3.88064,0),
+						NumberSequenceKeypoint.new(1,3.91909,0),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(0.968628,0.00784314,0)),ColorSequenceKeypoint.new(1,Color3.new(0.968628,0.00784314,0))})},
+					{"Transparency", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.528013,0,0),
+						NumberSequenceKeypoint.new(0.71723,0.89375,0),
+						NumberSequenceKeypoint.new(1,1,0),
+					})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(-360,360)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", -15},
+					{"LightInfluence", 0},
+					{"LockedToPart", true},
+					{"ZOffset", 1.5},
+					{"Orientation", Enum.ParticleOrientation.VelocityParallel},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(6.43241,6.43241)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 25},
+				} }
+FXS.TSBFX[9018] = { keep = true, t = 0, kind = "vfx", class = "ParticleEmitter", name = "Flash", enabled = true, emit = 1, dur = 2,
+				mount = { part = nil, cf = CFrame.new(0,1,-4,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://12993580758"},
+					{"Rate", 50.2429},
+					{"Lifetime", NumberRange.new(0.0155463,0.0310925)},
+					{"Speed", NumberRange.new(0.0020965,0.0020965)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.1,0.627648,0),
+						NumberSequenceKeypoint.new(0.2,1.22055,0),
+						NumberSequenceKeypoint.new(0.3,1.77464,0),
+						NumberSequenceKeypoint.new(0.4,2.28493,0),
+						NumberSequenceKeypoint.new(0.5,2.74513,0),
+						NumberSequenceKeypoint.new(0.6,3.1472,0),
+						NumberSequenceKeypoint.new(0.7,3.48056,0),
+						NumberSequenceKeypoint.new(0.8,3.73109,0),
+						NumberSequenceKeypoint.new(0.9,3.88064,0),
+						NumberSequenceKeypoint.new(1,3.91909,0),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,0,0)),ColorSequenceKeypoint.new(1,Color3.new(1,0,0))})},
+					{"Transparency", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.528013,0,0),
+						NumberSequenceKeypoint.new(0.71723,0.89375,0),
+						NumberSequenceKeypoint.new(1,1,0),
+					})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(-360,360)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 0.5},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 1.5},
+					{"Orientation", Enum.ParticleOrientation.VelocityParallel},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(6.43241,6.43241)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 25},
+				} }
+FXS.TSBFX[9019] = { keep = true, t = 0, kind = "vfx", class = "ParticleEmitter", name = "Flash2", enabled = true, emit = 1, dur = 2,
+				mount = { part = nil, cf = CFrame.new(0,1,-4,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://13853120945"},
+					{"Rate", 14.8988},
+					{"Lifetime", NumberRange.new(0.0357549,0.0357549)},
+					{"Speed", NumberRange.new(0.00454326,0.00454326)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,4.52715,0),
+						NumberSequenceKeypoint.new(0.1,4.50448,0),
+						NumberSequenceKeypoint.new(0.2,4.42118,0),
+						NumberSequenceKeypoint.new(0.3,4.2348,0),
+						NumberSequenceKeypoint.new(0.4,3.82065,0),
+						NumberSequenceKeypoint.new(0.5,2.19964,0),
+						NumberSequenceKeypoint.new(0.6,0.689516,0),
+						NumberSequenceKeypoint.new(0.7,0.287386,0),
+						NumberSequenceKeypoint.new(0.8,0.104488,0),
+						NumberSequenceKeypoint.new(0.9,0.0223917,0),
+						NumberSequenceKeypoint.new(1,0,0),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(0.968628,0.00784314,0)),ColorSequenceKeypoint.new(1,Color3.new(0.968628,0.00784314,0))})},
+					{"Transparency", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.528013,0,0),
+						NumberSequenceKeypoint.new(0.71723,0.89375,0),
+						NumberSequenceKeypoint.new(1,1,0),
+					})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(-360,360)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", -5},
+					{"LightInfluence", 0},
+					{"LockedToPart", true},
+					{"ZOffset", 1.5},
+					{"Orientation", Enum.ParticleOrientation.FacingCamera},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(4.33508,4.33508)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 45},
+				} }
+FXS.TSBFX[9020] = { keep = true, t = 0, kind = "vfx", class = "ParticleEmitter", name = "Heat", enabled = true, emit = 15, dur = 2,
+				mount = { part = nil, cf = CFrame.new(0,1,-4,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://13026594575"},
+					{"Rate", 10},
+					{"Lifetime", NumberRange.new(1,1)},
+					{"Speed", NumberRange.new(0.1,0.1)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.102524,4.31667,0),
+						NumberSequenceKeypoint.new(0.232524,9.18333,0),
+						NumberSequenceKeypoint.new(0.496524,13.9641,0),
+						NumberSequenceKeypoint.new(0.758524,15.9708,0),
+						NumberSequenceKeypoint.new(1,16.6652,0),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,Color3.new(1,0,0))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,1,0)})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(20,20)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Right},
+					{"LightEmission", 0},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.FacingCamera},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.Grid8x8},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(40,90)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 20},
+				} }
+FXS.TSBFX[9021] = { keep = true, t = 0, kind = "vfx", class = "ParticleEmitter", name = "Layered Slash whitegreyblack", enabled = false, emit = 1, dur = 0.634021,
+				mount = { part = nil, cf = CFrame.new(0,1,-4,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://13780268621"},
+					{"Rate", 6.15575},
+					{"Lifetime", NumberRange.new(0.134021,0.134021)},
+					{"Speed", NumberRange.new(0.017177,0.017177)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0.112517,0),
+						NumberSequenceKeypoint.new(0.0980892,3.07027,0),
+						NumberSequenceKeypoint.new(0.500637,5.57417,0),
+						NumberSequenceKeypoint.new(1,6.86349,0),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(-60,-60)},
+					{"RotSpeed", NumberRange.new(-1231.15,-1231.15)},
+					{"SpreadAngle", Vector2.new(0,0)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Bottom},
+					{"LightEmission", 0},
+					{"LightInfluence", 0},
+					{"LockedToPart", true},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.Grid4x4},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(1.23115,1.23115)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 25},
+				} }
+FXS.TSBFX[9022] = { keep = true, t = 0, kind = "vfx", class = "ParticleEmitter", name = "Layered Slash whitegreyblack", enabled = false, emit = 1, dur = 0.634021,
+				mount = { part = nil, cf = CFrame.new(0,1,-4,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://13780268621"},
+					{"Rate", 6.15575},
+					{"Lifetime", NumberRange.new(0.134021,0.134021)},
+					{"Speed", NumberRange.new(0.034354,0.034354)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0.225034,0),
+						NumberSequenceKeypoint.new(0.0980892,6.14053,0),
+						NumberSequenceKeypoint.new(0.500637,11.1483,0),
+						NumberSequenceKeypoint.new(1,13.727,0),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(200,200)},
+					{"RotSpeed", NumberRange.new(-1231.15,-1231.15)},
+					{"SpreadAngle", Vector2.new(0,0)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Bottom},
+					{"LightEmission", 0},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.Grid4x4},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(1.23115,1.23115)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 25},
+				} }
+FXS.TSBFX[9023] = { keep = true, t = 0, kind = "vfx", class = "ParticleEmitter", name = "Layered Slash whitegreyblack", enabled = false, emit = 1, dur = 0.674634,
+				mount = { part = nil, cf = CFrame.new(0,1,-4,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://134736132144954"},
+					{"Rate", 6.15575},
+					{"Lifetime", NumberRange.new(0.125899,0.174634)},
+					{"Speed", NumberRange.new(0.058489,0.058489)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0.383129,0),
+						NumberSequenceKeypoint.new(0.0980892,10.4545,0),
+						NumberSequenceKeypoint.new(0.500637,18.9805,0),
+						NumberSequenceKeypoint.new(1,23.3707,0),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(150,150)},
+					{"RotSpeed", NumberRange.new(-738.69,-738.69)},
+					{"SpreadAngle", Vector2.new(0,0)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Bottom},
+					{"LightEmission", -5},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.Grid4x4},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(1.23115,1.23115)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 15},
+				} }
+FXS.TSBFX[9024] = { keep = true, t = 0, kind = "vfx", class = "ParticleEmitter", name = "Layered Slash whitegreyblack", enabled = false, emit = 1, dur = 0.634021,
+				mount = { part = nil, cf = CFrame.new(0,1,-4,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://13780268621"},
+					{"Rate", 6.15575},
+					{"Lifetime", NumberRange.new(0.134021,0.134021)},
+					{"Speed", NumberRange.new(0.0429425,0.0429425)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0.281292,0),
+						NumberSequenceKeypoint.new(0.0980892,7.67567,0),
+						NumberSequenceKeypoint.new(0.500637,13.9354,0),
+						NumberSequenceKeypoint.new(1,17.1587,0),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(40,40)},
+					{"RotSpeed", NumberRange.new(-1231.15,-1231.15)},
+					{"SpreadAngle", Vector2.new(0,0)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Bottom},
+					{"LightEmission", 0},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.Grid4x4},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(1.23115,1.23115)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 25},
+				} }
+FXS.TSBFX[9025] = { keep = true, t = 0, kind = "vfx", class = "ParticleEmitter", name = "Layered Slash whitegreyblack", enabled = false, emit = 1, dur = 0.674634,
+				mount = { part = nil, cf = CFrame.new(0,1,-4,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://134736132144954"},
+					{"Rate", 6.15575},
+					{"Lifetime", NumberRange.new(0.125899,0.174634)},
+					{"Speed", NumberRange.new(0.0731113,0.0731113)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0.478911,0),
+						NumberSequenceKeypoint.new(0.0980892,13.0681,0),
+						NumberSequenceKeypoint.new(0.500637,23.7256,0),
+						NumberSequenceKeypoint.new(1,29.2134,0),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(95,95)},
+					{"RotSpeed", NumberRange.new(-738.69,-738.69)},
+					{"SpreadAngle", Vector2.new(0,0)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Bottom},
+					{"LightEmission", -5},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.Grid4x4},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(1.23115,1.23115)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 15},
+				} }
+FXS.TSBFX[9026] = { keep = true, t = 0, kind = "vfx", class = "ParticleEmitter", name = "shockwave", enabled = false, emit = 5.4, dur = 0.7,
+				mount = { part = nil, cf = CFrame.new(0,1,-4,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://8133065785"},
+					{"Rate", 345.754},
+					{"Lifetime", NumberRange.new(0.1,0.2)},
+					{"Speed", NumberRange.new(0.364424,0.364424)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,7.82756),
+						NumberSequenceKeypoint.new(0.1,11.4083,7.82756),
+						NumberSequenceKeypoint.new(0.2,18.6763,7.82756),
+						NumberSequenceKeypoint.new(0.3,24.0193,7.82756),
+						NumberSequenceKeypoint.new(0.4,28.1627,7.82756),
+						NumberSequenceKeypoint.new(0.5,31.4482,7.82756),
+						NumberSequenceKeypoint.new(0.6,34.0636,7.82756),
+						NumberSequenceKeypoint.new(0.7,36.1171,7.82756),
+						NumberSequenceKeypoint.new(0.8,37.6645,7.82756),
+						NumberSequenceKeypoint.new(0.9,38.7082,7.82756),
+						NumberSequenceKeypoint.new(1,39.1378,7.82756),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,1,0),NumberSequenceKeypoint.new(0.497758,0.928962,0),NumberSequenceKeypoint.new(1,1,0)})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(25,25)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Front},
+					{"LightEmission", 1},
+					{"LightInfluence", 0},
+					{"LockedToPart", true},
+					{"ZOffset", -1},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 0.6},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(11.6415,11.6415)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 5},
+				} }
+
+-- ===== the original Cyberskeleton's own effects (Recorder++ file from the original game): 91NN = record NN =====
+FXS.TSBFX[9101] = { keep = true, noscale = true, t = 0, kind = "vfx", class = "ParticleEmitter", name = "Wind", enabled = false, emit = 15, dur = 2.5,
+				mount = { part = "Left Arm", cf = CFrame.new(-0.5,2,2.5,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://9293225960"},
+					{"Rate", 100},
+					{"Lifetime", NumberRange.new(2,2)},
+					{"Speed", NumberRange.new(0.01,0.01)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.0582822,1.0222,0),
+						NumberSequenceKeypoint.new(0.205521,2.43159,0),
+						NumberSequenceKeypoint.new(0.418712,3.99013,0),
+						NumberSequenceKeypoint.new(0.705521,4.99059,0),
+						NumberSequenceKeypoint.new(1,6.13636,0),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(0,1,1)),ColorSequenceKeypoint.new(1,Color3.new(0,1,1))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0.5,0),NumberSequenceKeypoint.new(1,0.5,0)})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(-400,400)},
+					{"SpreadAngle", Vector2.new(15,15)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 8},
+					{"EmissionDirection", Enum.NormalId.Front},
+					{"LightEmission", 0},
+					{"LightInfluence", 1},
+					{"LockedToPart", true},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.Grid2x2},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 1},
+				} }
+FXS.TSBFX[9103] = { keep = true, noscale = true, t = 3, kind = "vfx", class = "ParticleEmitter", name = "Hit", enabled = false, emit = 15, dur = 0.65,
+				mount = { part = "Torso", cf = CFrame.new(0,0,0,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://8303971558"},
+					{"Rate", 20},
+					{"Lifetime", NumberRange.new(0.15,0.15)},
+					{"Speed", NumberRange.new(0,0)},
+					{"Size", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,22,0)})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,1,0)})},
+					{"Rotation", NumberRange.new(0,360)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(0,0)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 0},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.FacingCamera},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 5},
+				} }
+FXS.TSBFX[9105] = { keep = true, noscale = true, t = 3.03563, kind = "vfx", class = "ParticleEmitter", name = "Blood", enabled = false, emit = 15, dur = 1.4,
+				mount = { part = "Left Leg", cf = CFrame.new(0,1,0,-1,0,0,0,1,0,0,0,-1) },
+				props = {
+					{"Texture", "rbxassetid://7029770407"},
+					{"Rate", 20},
+					{"Lifetime", NumberRange.new(0.6,0.9)},
+					{"Speed", NumberRange.new(5,20)},
+					{"Size", NumberSequence.new({NumberSequenceKeypoint.new(0,0.4,0),NumberSequenceKeypoint.new(0.3,0.2,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(0.458824,0,0)),ColorSequenceKeypoint.new(1,Color3.new(0.458824,0,0))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(0,0)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(30,30)},
+					{"Acceleration", Vector3.new(0,-40,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 0},
+					{"LightInfluence", 1},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityParallel},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,-1,0),
+						NumberSequenceKeypoint.new(0.2,0,0),
+						NumberSequenceKeypoint.new(0.446345,0.211765,0),
+						NumberSequenceKeypoint.new(1,-0.917647,0),
+					})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 1},
+				} }
+FXS.TSBFX[9106] = { keep = true, noscale = true, t = 4.53563, kind = "vfx", class = "ParticleEmitter", name = "Dust", enabled = false, emit = 0, dur = 1.5,
+				mount = { part = "HumanoidRootPart", cf = CFrame.new(0,0,-10,0,-1,0,0,0,-1,1,0,0) },
+				props = {
+					{"Texture", "rbxassetid://13026594575"},
+					{"Rate", 40},
+					{"Lifetime", NumberRange.new(1,1)},
+					{"Speed", NumberRange.new(10,120)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.04006,9.9543,0),
+						NumberSequenceKeypoint.new(0.11606,18.5711,0),
+						NumberSequenceKeypoint.new(0.29806,29.2289,0),
+						NumberSequenceKeypoint.new(0.56006,42.7508,0),
+						NumberSequenceKeypoint.new(1,59.1197,0),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0.85,0),NumberSequenceKeypoint.new(1,1,0)})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(180,0)},
+					{"Acceleration", Vector3.new(0,-30,0)},
+					{"Drag", 4},
+					{"EmissionDirection", Enum.NormalId.Front},
+					{"LightEmission", 0},
+					{"LightInfluence", 1},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.FacingCamera},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.Grid8x8},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(10,30)},
+					{"FlipbookStartRandom", true},
+					{"Brightness", 1},
+				} }
+FXS.TSBFX[9107] = { keep = true, noscale = true, t = 4.55315, kind = "vfx", class = "ParticleEmitter", name = "Ring", enabled = false, emit = 0, dur = 1.5,
+				mount = { part = "HumanoidRootPart", cf = CFrame.new(0,0,-10,0,-1,0,0,0,-1,1,0,0) },
+				props = {
+					{"Texture", "rbxassetid://9293225960"},
+					{"Rate", 50},
+					{"Lifetime", NumberRange.new(1,1)},
+					{"Speed", NumberRange.new(0.1,0.1)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.05806,12.2335,20.3216),
+						NumberSequenceKeypoint.new(0.19806,26.3551,26.2371),
+						NumberSequenceKeypoint.new(0.34606,38.3657,29.6903),
+						NumberSequenceKeypoint.new(0.58806,55.1374,31.8802),
+						NumberSequenceKeypoint.new(1,77.2072,33.6429),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0.85,0),NumberSequenceKeypoint.new(1,1,0)})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(-200,200)},
+					{"SpreadAngle", Vector2.new(10,10)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Left},
+					{"LightEmission", 1},
+					{"LightInfluence", 1},
+					{"LockedToPart", false},
+					{"ZOffset", 2},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.Grid2x2},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 1},
+				} }
+FXS.TSBFX[9108] = { keep = true, noscale = true, t = 6.05315, kind = "vfx", class = "ParticleEmitter", name = "ParticleEmitter", enabled = false, emit = 15, dur = 1.2,
+				mount = { part = "Custom", cf = CFrame.new(0,0,0,0,0,1,0,-1,0,1,0,0) },
+				props = {
+					{"Texture", "rbxassetid://13026594575"},
+					{"Rate", 40},
+					{"Lifetime", NumberRange.new(0.7,0.7)},
+					{"Speed", NumberRange.new(10,120)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.04006,0.842784,0),
+						NumberSequenceKeypoint.new(0.11606,2.66665,0),
+						NumberSequenceKeypoint.new(0.29806,7.50183,0),
+						NumberSequenceKeypoint.new(0.56006,15.9503,0),
+						NumberSequenceKeypoint.new(1,29.5598,0),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0.85,0),NumberSequenceKeypoint.new(1,1,0)})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(180,0)},
+					{"Acceleration", Vector3.new(0,-30,0)},
+					{"Drag", 4},
+					{"EmissionDirection", Enum.NormalId.Front},
+					{"LightEmission", 0},
+					{"LightInfluence", 1},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.FacingCamera},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 1},
+				} }
+FXS.TSBFX[9109] = { keep = true, noscale = true, t = 6.06201, kind = "vfx", class = "ParticleEmitter", name = "ParticleEmitter", enabled = false, emit = 15, dur = 1.2,
+				mount = { part = "Custom", cf = CFrame.new(0,0,0,0,0,1,0,-1,0,1,0,0) },
+				props = {
+					{"Texture", "rbxassetid://9293225960"},
+					{"Rate", 50},
+					{"Lifetime", NumberRange.new(0.7,0.7)},
+					{"Speed", NumberRange.new(0.1,0.1)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.05806,1.21584,2.0197),
+						NumberSequenceKeypoint.new(0.19806,5.23902,5.21555),
+						NumberSequenceKeypoint.new(0.34606,10.7954,8.3543),
+						NumberSequenceKeypoint.new(0.58806,21.1326,12.2188),
+						NumberSequenceKeypoint.new(1,38.6036,16.8214),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0.85,0),NumberSequenceKeypoint.new(1,1,0)})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(-200,200)},
+					{"SpreadAngle", Vector2.new(10,10)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Left},
+					{"LightEmission", 1},
+					{"LightInfluence", 1},
+					{"LockedToPart", false},
+					{"ZOffset", 2},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 1},
+				} }
+FXS.TSBFX[9110] = { keep = true, noscale = true, t = 7.56201, kind = "vfx", class = "ParticleEmitter", name = "ParticleEmitter", enabled = false, emit = 15, dur = 0.65,
+				mount = { part = "Torso", cf = CFrame.new(0,0,0,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://8303971558"},
+					{"Rate", 20},
+					{"Lifetime", NumberRange.new(0.15,0.15)},
+					{"Speed", NumberRange.new(0,0)},
+					{"Size", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,20,0)})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,1,0)})},
+					{"Rotation", NumberRange.new(0,360)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(0,0)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 0},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.FacingCamera},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 1},
+				} }
+FXS.TSBFX[9111] = { keep = true, noscale = true, t = 9.06201, kind = "vfx", class = "ParticleEmitter", name = "Star", enabled = false, emit = 15, dur = 1.4,
+				mount = { part = "Right Arm", cf = CFrame.new(0.5,3.5,0,1,0,0,0,1,0,0,0,1) },
+				props = {
+					{"Texture", "rbxassetid://11676151428"},
+					{"Rate", 20},
+					{"Lifetime", NumberRange.new(0.9,0.9)},
+					{"Speed", NumberRange.new(0,0)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,2,0),
+						NumberSequenceKeypoint.new(0.190184,3.18066,0),
+						NumberSequenceKeypoint.new(0.415644,4.30025,0),
+						NumberSequenceKeypoint.new(0.66411,4.83461,0),
+						NumberSequenceKeypoint.new(1,5,0),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,0,0)),ColorSequenceKeypoint.new(1,Color3.new(0.0392157,0,0))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(0,0)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(0,0)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 0},
+					{"LightInfluence", 0},
+					{"LockedToPart", true},
+					{"ZOffset", 3},
+					{"Orientation", Enum.ParticleOrientation.FacingCamera},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.104199,2.8875,0),
+						NumberSequenceKeypoint.new(0.217729,-2.25,0),
+						NumberSequenceKeypoint.new(0.301711,0.7125,0),
+						NumberSequenceKeypoint.new(0.363919,-0.5625,0),
+						NumberSequenceKeypoint.new(0.477449,0.4875,0),
+						NumberSequenceKeypoint.new(0.564541,-0.5625,0),
+						NumberSequenceKeypoint.new(0.651633,0.525,0),
+						NumberSequenceKeypoint.new(0.790047,-1.125,0),
+						NumberSequenceKeypoint.new(0.824261,-0.525,0),
+						NumberSequenceKeypoint.new(0.867807,0.375,0),
+						NumberSequenceKeypoint.new(1,0,0),
+					})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.Grid8x8},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 4},
+				} }
+FXS.TSBFX[9113] = { keep = true, noscale = true, t = 12.062, kind = "vfx", class = "ParticleEmitter", name = "ParticleEmitter", enabled = false, emit = 50, dur = 0.53,
+				mount = { part = nil, cf = CFrame.new(-322.012,128.3948,-164.5222,0.9947,0.0189,-0.1008,0.0006,0.9818,0.1899,0.1026,-0.1889,0.9766) },
+				props = {
+					{"Texture", "rbxassetid://9563725311"},
+					{"Rate", 100},
+					{"Lifetime", NumberRange.new(0.03,0.03)},
+					{"Speed", NumberRange.new(30,100)},
+					{"Size", NumberSequence.new({NumberSequenceKeypoint.new(0,3.18965,0.9375),NumberSequenceKeypoint.new(0.306733,0.948276,0.6875),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,0.392157,0)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(90,90)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(360,360)},
+					{"Acceleration", Vector3.new(0,-45,0)},
+					{"Drag", 10},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 0.1},
+					{"LightInfluence", 0},
+					{"LockedToPart", true},
+					{"ZOffset", 3},
+					{"Orientation", Enum.ParticleOrientation.VelocityParallel},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,1,0),NumberSequenceKeypoint.new(1,1,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 10},
+				} }
+FXS.TSBFX[9115] = { keep = true, noscale = true, t = 12.0844, kind = "vfx", class = "ParticleEmitter", name = "glow", enabled = false, emit = 1, dur = 0.53,
+				mount = { part = nil, cf = CFrame.new(-322.012,128.3948,-164.5222,0.9947,0.0189,-0.1008,0.0006,0.9818,0.1899,0.1026,-0.1889,0.9766) },
+				props = {
+					{"Texture", "rbxassetid://6430908053"},
+					{"Rate", 1.937},
+					{"Lifetime", NumberRange.new(0.03,0.03)},
+					{"Speed", NumberRange.new(0.195821,0.195821)},
+					{"Size", NumberSequence.new({NumberSequenceKeypoint.new(0,5,0),NumberSequenceKeypoint.new(1,5,0)})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,0.392157,0)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(0,0)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(5,5)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Front},
+					{"LightEmission", 1},
+					{"LightInfluence", 0},
+					{"LockedToPart", true},
+					{"ZOffset", 3},
+					{"Orientation", Enum.ParticleOrientation.FacingCameraWorldUp},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(0.38742,0.38742)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 2},
+				} }
+FXS.TSBFX[9116] = { keep = true, noscale = true, t = 12.0987, kind = "vfx", class = "ParticleEmitter", name = "spikes 1", enabled = false, emit = 10, dur = 0.53,
+				mount = { part = nil, cf = CFrame.new(-322.012,128.3948,-164.5222,0.9947,0.0189,-0.1008,0.0006,0.9818,0.1899,0.1026,-0.1889,0.9766) },
+				props = {
+					{"Texture", "rbxassetid://17317111249"},
+					{"Rate", 400},
+					{"Lifetime", NumberRange.new(0.03,0.03)},
+					{"Speed", NumberRange.new(1,1)},
+					{"Size", NumberSequence.new({NumberSequenceKeypoint.new(0,10,0),NumberSequenceKeypoint.new(1,10,0)})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,0.392157,0)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(-90,-90)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(360,360)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 5},
+					{"EmissionDirection", Enum.NormalId.Bottom},
+					{"LightEmission", 0},
+					{"LightInfluence", 0},
+					{"LockedToPart", true},
+					{"ZOffset", 3},
+					{"Orientation", Enum.ParticleOrientation.VelocityParallel},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0.7875,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.Grid4x4},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 5},
+				} }
+FXS.TSBFX[9117] = { keep = true, noscale = true, t = 12.1119, kind = "vfx", class = "ParticleEmitter", name = "Ring", enabled = false, emit = 1, dur = 0.53,
+				mount = { part = nil, cf = CFrame.new(-322.012,128.3948,-164.5222,0.9947,0.0189,-0.1008,0.0006,0.9818,0.1899,0.1026,-0.1889,0.9766) },
+				props = {
+					{"Texture", "rbxassetid://6900421398"},
+					{"Rate", 20},
+					{"Lifetime", NumberRange.new(0.03,0.03)},
+					{"Speed", NumberRange.new(0,0)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,1,0),
+						NumberSequenceKeypoint.new(0.0845295,2.47159,0),
+						NumberSequenceKeypoint.new(0.277512,4.48864,0),
+						NumberSequenceKeypoint.new(0.53748,5.48295,0),
+						NumberSequenceKeypoint.new(1,6.25,0),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,0.392157,0)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(0,0)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(0,0)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 1},
+					{"LightInfluence", 1},
+					{"LockedToPart", true},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.FacingCamera},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 1},
+				} }
+FXS.TSBFX[9118] = { keep = true, noscale = true, t = 12.1251, kind = "vfx", class = "ParticleEmitter", name = "Flash", enabled = false, emit = 6, dur = 0.53,
+				mount = { part = nil, cf = CFrame.new(-322.012,128.3948,-164.5222,0.9947,0.0189,-0.1008,0.0006,0.9818,0.1899,0.1026,-0.1889,0.9766) },
+				props = {
+					{"Texture", "rbxassetid://6660412891"},
+					{"Rate", 100},
+					{"Lifetime", NumberRange.new(0.03,0.03)},
+					{"Speed", NumberRange.new(0,0)},
+					{"Size", NumberSequence.new({NumberSequenceKeypoint.new(0,5,4),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,0.392157,0)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(0,360)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(0,0)},
+					{"Acceleration", Vector3.new(0,16,0)},
+					{"Drag", 15},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 0},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 3},
+					{"Orientation", Enum.ParticleOrientation.FacingCamera},
+					{"VelocityInheritance", 0.5},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,5,0),NumberSequenceKeypoint.new(1,5,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 5},
+				} }
+FXS.TSBFX[9119] = { keep = true, noscale = true, t = 12.1577, kind = "vfx", class = "ParticleEmitter", name = "Sparks", enabled = false, emit = 10, dur = 0.53,
+				mount = { part = nil, cf = CFrame.new(-322.012,128.3948,-164.5222,0.9947,0.0189,-0.1008,0.0006,0.9818,0.1899,0.1026,-0.1889,0.9766) },
+				props = {
+					{"Texture", "rbxassetid://6660412891"},
+					{"Rate", 400},
+					{"Lifetime", NumberRange.new(0.03,0.03)},
+					{"Speed", NumberRange.new(500,2500)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.165,125,5.975),
+						NumberSequenceKeypoint.new(0.483,50,5.975),
+						NumberSequenceKeypoint.new(1,0,0),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,0.392157,0)),ColorSequenceKeypoint.new(1,Color3.new(1,0,0))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,1,0)})},
+					{"Rotation", NumberRange.new(90,90)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(180,-180)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 4},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", -10},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 1},
+					{"Orientation", Enum.ParticleOrientation.VelocityParallel},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.0107362,-2.8125,0),
+						NumberSequenceKeypoint.new(0.115031,1.875,0),
+						NumberSequenceKeypoint.new(0.217791,-1.6125,0),
+						NumberSequenceKeypoint.new(0.342025,1.5375,0),
+						NumberSequenceKeypoint.new(0.519939,-1.05,0),
+						NumberSequenceKeypoint.new(0.642638,1.2375,0),
+						NumberSequenceKeypoint.new(0.806748,-0.6,0),
+						NumberSequenceKeypoint.new(0.871166,-0.3375,0),
+						NumberSequenceKeypoint.new(0.932515,-1.125,0),
+						NumberSequenceKeypoint.new(0.960123,-0.45,0),
+						NumberSequenceKeypoint.new(1,0,0),
+					})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 5},
+				} }
+FXS.TSBFX[9120] = { keep = true, noscale = true, t = 12.2832, kind = "vfx", class = "ParticleEmitter", name = "Hit", enabled = false, emit = 100, dur = 1.5,
+				mount = { part = nil, cf = CFrame.new(-322.012,128.3948,-164.5222,0.0979,-0.0189,-0.995,-0.1899,-0.9818,0,-0.9769,0.1889,-0.0997) },
+				props = {
+					{"Texture", "rbxassetid://8511527728"},
+					{"Rate", 400},
+					{"Lifetime", NumberRange.new(1,1)},
+					{"Speed", NumberRange.new(24.576,252.752)},
+					{"Size", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(0.18,13.824,6.912),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,0.392157,0)),ColorSequenceKeypoint.new(1,Color3.new(0,0,0))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(0,360)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(45,45)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 8},
+					{"EmissionDirection", Enum.NormalId.Bottom},
+					{"LightEmission", -5},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 6},
+					{"Orientation", Enum.ParticleOrientation.FacingCamera},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0.25),NumberSequenceKeypoint.new(1,0,0.25)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Random},
+					{"FlipbookFramerate", NumberRange.new(0,0)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 5},
+				} }
+FXS.TSBFX[9121] = { keep = true, noscale = true, t = 12.2954, kind = "vfx", class = "ParticleEmitter", name = "Hit", enabled = false, emit = 1, dur = 1.5,
+				mount = { part = nil, cf = CFrame.new(-322.012,128.3948,-164.5222,0.0979,0.995,-0.0189,-0.1899,0,-0.9818,-0.9769,0.0997,0.1889) },
+				props = {
+					{"Texture", "rbxassetid://14524206203"},
+					{"Rate", 5},
+					{"Lifetime", NumberRange.new(1,1)},
+					{"Speed", NumberRange.new(200,200)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,281.25,0),
+						NumberSequenceKeypoint.new(0.1,115.275,0),
+						NumberSequenceKeypoint.new(0.2,65.645,0),
+						NumberSequenceKeypoint.new(0.3,39.5738,0),
+						NumberSequenceKeypoint.new(0.4,23.9461,0),
+						NumberSequenceKeypoint.new(0.5,14.0847,0),
+						NumberSequenceKeypoint.new(0.6,7.78401,0),
+						NumberSequenceKeypoint.new(0.7,3.83526,0),
+						NumberSequenceKeypoint.new(0.8,1.50957,0),
+						NumberSequenceKeypoint.new(0.9,0.337156,0),
+						NumberSequenceKeypoint.new(1,0,0),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,0.392157,0)),ColorSequenceKeypoint.new(1,Color3.new(0,0,0))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(180,180)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(0,0)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Front},
+					{"LightEmission", -5},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityParallel},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.1,-0.590135,0),
+						NumberSequenceKeypoint.new(0.2,-0.766596,0),
+						NumberSequenceKeypoint.new(0.3,-0.859293,0),
+						NumberSequenceKeypoint.new(0.4,-0.914858,0),
+						NumberSequenceKeypoint.new(0.5,-0.949921,0),
+						NumberSequenceKeypoint.new(0.6,-0.972324,0),
+						NumberSequenceKeypoint.new(0.7,-0.986364,0),
+						NumberSequenceKeypoint.new(0.8,-0.994633,0),
+						NumberSequenceKeypoint.new(0.9,-0.998801,0),
+						NumberSequenceKeypoint.new(1,-1,0),
+					})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(0,0)},
+					{"FlipbookStartRandom", true},
+					{"Brightness", 15},
+				} }
+FXS.TSBFX[9122] = { keep = true, noscale = true, t = 12.3096, kind = "vfx", class = "ParticleEmitter", name = "Hit", enabled = false, emit = 3, dur = 1.5,
+				mount = { part = nil, cf = CFrame.new(-322.012,128.3948,-164.5222,0.0979,0.995,-0.0189,-0.1899,0,-0.9818,-0.9769,0.0997,0.1889) },
+				props = {
+					{"Texture", "rbxassetid://10927170198"},
+					{"Rate", 20},
+					{"Lifetime", NumberRange.new(1,1)},
+					{"Speed", NumberRange.new(0.1,0.1)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,16,4),
+						NumberSequenceKeypoint.new(0.1,23.5513,4),
+						NumberSequenceKeypoint.new(0.2,27.3258,4),
+						NumberSequenceKeypoint.new(0.3,29.3369,4),
+						NumberSequenceKeypoint.new(0.4,30.4823,4),
+						NumberSequenceKeypoint.new(0.5,31.1588,4),
+						NumberSequenceKeypoint.new(0.6,31.5615,4),
+						NumberSequenceKeypoint.new(0.7,31.7962,4),
+						NumberSequenceKeypoint.new(0.8,31.9244,4),
+						NumberSequenceKeypoint.new(0.9,31.9841,4),
+						NumberSequenceKeypoint.new(1,32,4),
+						NumberSequenceKeypoint.new(1,32,4),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,0.392157,0)),ColorSequenceKeypoint.new(1,Color3.new(0,0,0))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(-200,-200)},
+					{"SpreadAngle", Vector2.new(-10,10)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 5},
+					{"EmissionDirection", Enum.NormalId.Front},
+					{"LightEmission", 1},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 1},
+				} }
+FXS.TSBFX[9123] = { keep = true, noscale = true, t = 12.3222, kind = "vfx", class = "ParticleEmitter", name = "Hit", enabled = false, emit = 1, dur = 1.5,
+				mount = { part = nil, cf = CFrame.new(-322.012,128.3948,-164.5222,0.0979,0.995,-0.0189,-0.1899,0,-0.9818,-0.9769,0.0997,0.1889) },
+				props = {
+					{"Texture", "http://www.roblox.com/asset/?id=16803107330"},
+					{"Rate", 15},
+					{"Lifetime", NumberRange.new(1,1)},
+					{"Speed", NumberRange.new(0.0260193,0.0260193)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,5.43432),
+						NumberSequenceKeypoint.new(0.1,39.4516,5.43432),
+						NumberSequenceKeypoint.new(0.2,50.6366,5.43432),
+						NumberSequenceKeypoint.new(0.3,57.2245,5.43432),
+						NumberSequenceKeypoint.new(0.4,61.4703,5.43432),
+						NumberSequenceKeypoint.new(0.5,64.2551,5.43432),
+						NumberSequenceKeypoint.new(0.6,66.0408,5.43432),
+						NumberSequenceKeypoint.new(0.7,67.1137,5.43432),
+						NumberSequenceKeypoint.new(0.8,67.6767,5.43432),
+						NumberSequenceKeypoint.new(0.9,67.8953,5.43432),
+						NumberSequenceKeypoint.new(1,67.9289,5.43432),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,0.392157,0)),ColorSequenceKeypoint.new(1,Color3.new(0,0,0))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(360,-360)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Front},
+					{"LightEmission", -5},
+					{"LightInfluence", 0},
+					{"LockedToPart", true},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityParallel},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.Grid4x4},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(41,66)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 15},
+				} }
+FXS.TSBFX[9124] = { keep = true, noscale = true, t = 12.3353, kind = "vfx", class = "ParticleEmitter", name = "Hit", enabled = false, emit = 1, dur = 1.5,
+				mount = { part = nil, cf = CFrame.new(-322.012,128.3948,-164.5222,0.0979,0.995,-0.0189,-0.1899,0,-0.9818,-0.9769,0.0997,0.1889) },
+				props = {
+					{"Texture", "http://www.roblox.com/asset/?id=16803096443"},
+					{"Rate", 15},
+					{"Lifetime", NumberRange.new(1,1)},
+					{"Speed", NumberRange.new(0.0260193,0.0260193)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,2.31983,8.15147),
+						NumberSequenceKeypoint.new(0.1,19.8347,8.15147),
+						NumberSequenceKeypoint.new(0.2,24.8004,8.15147),
+						NumberSequenceKeypoint.new(0.3,27.7252,8.15147),
+						NumberSequenceKeypoint.new(0.4,29.6102,8.15147),
+						NumberSequenceKeypoint.new(0.5,30.8465,8.15147),
+						NumberSequenceKeypoint.new(0.6,31.6393,8.15147),
+						NumberSequenceKeypoint.new(0.7,32.1156,8.15147),
+						NumberSequenceKeypoint.new(0.8,32.3656,8.15147),
+						NumberSequenceKeypoint.new(0.9,32.4626,8.15147),
+						NumberSequenceKeypoint.new(1,32.4776,8.15147),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,0.392157,0)),ColorSequenceKeypoint.new(1,Color3.new(0,0,0))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(360,-360)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Front},
+					{"LightEmission", -5},
+					{"LightInfluence", 0},
+					{"LockedToPart", true},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityParallel},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0.2),
+						NumberSequenceKeypoint.new(0.1,0.174233,0.2),
+						NumberSequenceKeypoint.new(0.2,0.22363,0.2),
+						NumberSequenceKeypoint.new(0.3,0.252725,0.2),
+						NumberSequenceKeypoint.new(0.4,0.271476,0.2),
+						NumberSequenceKeypoint.new(0.5,0.283775,0.2),
+						NumberSequenceKeypoint.new(0.6,0.291661,0.2),
+						NumberSequenceKeypoint.new(0.7,0.296399,0.2),
+						NumberSequenceKeypoint.new(0.8,0.298886,0.2),
+						NumberSequenceKeypoint.new(0.9,0.299851,0.2),
+						NumberSequenceKeypoint.new(1,0.3,0.2),
+					})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.Grid4x4},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(22,55)},
+					{"FlipbookStartRandom", true},
+					{"Brightness", 15},
+				} }
+FXS.TSBFX[9125] = { keep = true, noscale = true, t = 12.3469, kind = "vfx", class = "ParticleEmitter", name = "Hit", enabled = false, emit = 3, dur = 1.5,
+				mount = { part = nil, cf = CFrame.new(-322.012,128.3948,-164.5222,0.0979,0.995,-0.0189,-0.1899,0,-0.9818,-0.9769,0.0997,0.1889) },
+				props = {
+					{"Texture", "rbxassetid://10198439352"},
+					{"Rate", 20},
+					{"Lifetime", NumberRange.new(1,1)},
+					{"Speed", NumberRange.new(0.000377487,0.000377487)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.032144,16.3167,6.90999),
+						NumberSequenceKeypoint.new(0.314144,47.6457,10.4273),
+						NumberSequenceKeypoint.new(1,66.6336,14.7968),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,0.392157,0)),ColorSequenceKeypoint.new(1,Color3.new(0,0,0))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(-180,180)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(360,360)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", -2},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0.1},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 0.6},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.Grid4x4},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 15},
+				} }
+FXS.TSBFX[9126] = { keep = true, noscale = true, t = 12.3591, kind = "vfx", class = "ParticleEmitter", name = "Hit", enabled = false, emit = 1, dur = 1.5,
+				mount = { part = nil, cf = CFrame.new(-322.012,128.3948,-164.5222,0.0979,0.995,-0.0189,-0.1899,0,-0.9818,-0.9769,0.0997,0.1889) },
+				props = {
+					{"Texture", "rbxassetid://16467645316"},
+					{"Rate", 20},
+					{"Lifetime", NumberRange.new(1,1)},
+					{"Speed", NumberRange.new(0.000377487,0.000377487)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.046144,8.89112,6.90999),
+						NumberSequenceKeypoint.new(0.274144,23.4007,10.4273),
+						NumberSequenceKeypoint.new(1,36.3145,14.7968),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,0.392157,0)),ColorSequenceKeypoint.new(1,Color3.new(0,0,0))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(-180,180)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(5,5)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 0},
+					{"EmissionDirection", Enum.NormalId.Front},
+					{"LightEmission", -2},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 0.6},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.Grid4x4},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 15},
+				} }
+FXS.TSBFX[9127] = { keep = true, noscale = true, t = 12.3708, kind = "vfx", class = "ParticleEmitter", name = "Hit", enabled = false, emit = 25, dur = 1.5,
+				mount = { part = nil, cf = CFrame.new(-322.012,128.3948,-164.5222,0.0979,0.995,-0.0189,-0.1899,0,-0.9818,-0.9769,0.0997,0.1889) },
+				props = {
+					{"Texture", "rbxassetid://10111094276"},
+					{"Rate", 20},
+					{"Lifetime", NumberRange.new(1,1)},
+					{"Speed", NumberRange.new(7.54975,113.246)},
+					{"Size", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(0.151194,3.30301,1.50608),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,0.392157,0)),ColorSequenceKeypoint.new(1,Color3.new(0,0,0))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(0,0)},
+					{"RotSpeed", NumberRange.new(0,0)},
+					{"SpreadAngle", Vector2.new(360,360)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 10},
+					{"EmissionDirection", Enum.NormalId.Front},
+					{"LightEmission", 1},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityParallel},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 0.6},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 5},
+				} }
+FXS.TSBFX[9128] = { keep = true, noscale = true, t = 12.389, kind = "vfx", class = "ParticleEmitter", name = "Hit", enabled = false, emit = 15, dur = 1.5,
+				mount = { part = nil, cf = CFrame.new(-322.012,128.3948,-164.5222,0.0979,0.995,-0.0189,-0.1899,0,-0.9818,-0.9769,0.0997,0.1889) },
+				props = {
+					{"Texture", "rbxassetid://16034321024"},
+					{"Rate", 20},
+					{"Lifetime", NumberRange.new(1,1)},
+					{"Speed", NumberRange.new(0,120)},
+					{"Size", NumberSequence.new({
+						NumberSequenceKeypoint.new(0,0,0),
+						NumberSequenceKeypoint.new(0.058144,15.0346,13.4961),
+						NumberSequenceKeypoint.new(0.266144,42.5872,20.3658),
+						NumberSequenceKeypoint.new(0.558144,62.3345,24.4754),
+						NumberSequenceKeypoint.new(1,81.6818,20.0568),
+					})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,0.392157,0)),ColorSequenceKeypoint.new(1,Color3.new(0,0,0))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(-180,180)},
+					{"RotSpeed", NumberRange.new(-50,-50)},
+					{"SpreadAngle", Vector2.new(5,5)},
+					{"Acceleration", Vector3.new(0,0,0)},
+					{"Drag", 5},
+					{"EmissionDirection", Enum.NormalId.Front},
+					{"LightEmission", 1},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 0},
+					{"Orientation", Enum.ParticleOrientation.VelocityPerpendicular},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 0.6},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.None},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.Loop},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", false},
+					{"Brightness", 20},
+				} }
+FXS.TSBFX[9129] = { keep = true, noscale = true, t = 12.9947, kind = "vfx", class = "ParticleEmitter", name = "Flames", enabled = true, emit = 15,
+				mount = { part = nil, cf = CFrame.new(-322.012,128.3948,-164.5222,0.9947,0.0189,-0.1008,0.0006,0.9818,0.1899,0.1026,-0.1889,0.9766) },
+				props = {
+					{"Texture", "rbxassetid://15269497616"},
+					{"Rate", 20},
+					{"Lifetime", NumberRange.new(0.5,1)},
+					{"Speed", NumberRange.new(0,0)},
+					{"Size", NumberSequence.new({NumberSequenceKeypoint.new(0,17,0),NumberSequenceKeypoint.new(1,17,0)})},
+					{"Color", ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,0.392157,0)),ColorSequenceKeypoint.new(1,Color3.new(1,0,0))})},
+					{"Transparency", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Rotation", NumberRange.new(-360,360)},
+					{"RotSpeed", NumberRange.new(-100,100)},
+					{"SpreadAngle", Vector2.new(0,0)},
+					{"Acceleration", Vector3.new(0,15,0)},
+					{"Drag", 5},
+					{"EmissionDirection", Enum.NormalId.Top},
+					{"LightEmission", 0.5},
+					{"LightInfluence", 0},
+					{"LockedToPart", false},
+					{"ZOffset", 1},
+					{"Orientation", Enum.ParticleOrientation.FacingCamera},
+					{"VelocityInheritance", 0},
+					{"TimeScale", 1},
+					{"Squash", NumberSequence.new({NumberSequenceKeypoint.new(0,0,0),NumberSequenceKeypoint.new(1,0,0)})},
+					{"Shape", Enum.ParticleEmitterShape.Box},
+					{"ShapeInOut", Enum.ParticleEmitterShapeInOut.Outward},
+					{"ShapeStyle", Enum.ParticleEmitterShapeStyle.Volume},
+					{"ShapePartial", 1},
+					{"FlipbookLayout", Enum.ParticleFlipbookLayout.Grid4x4},
+					{"FlipbookMode", Enum.ParticleFlipbookMode.OneShot},
+					{"FlipbookFramerate", NumberRange.new(1,1)},
+					{"FlipbookStartRandom", true},
+					{"Brightness", 5},
+				} }
+
+FXS.ROLES = {
+	Hit = { 1393, 1317 },                            -- speed lines + sparks
+	Wind = { 2830, 560 },                            -- tornado swirl, run-around wind
+	Slam = { 1476, 2032 },                           -- whirlwind ground impact + wind ring
+	Blast = { 203, 667 },                            -- mech ultimate burst, Genos burst
+	Aura = { 560, 2760 },                            -- wind held around the body
+	Elec = { 2402, 1436 },                           -- electric arcs
+	Ember = { 1269 },                                -- embers
+	Debris = { 2043, 604 },                          -- rock chunks + ground dust
+	Slash = { 2589 },                                -- slash lines
+	Heavy = { 516, 25 },                             -- finisher fire + big smoke burst
+}
+-- your effects join the roles (a few per role, so it is not too much)
+function FXS.addRole(name, list)
+	FXS.ROLES[name] = FXS.ROLES[name] or {}
+	for _, id in ipairs(list) do table.insert(FXS.ROLES[name], id) end
+end
+FXS.UBEAM = 9011
+FXS.addRole("Hit", { 9017, 9021, 9024 })
+FXS.addRole("Slash", { 9021, 9023, 9025 })
+FXS.addRole("Wind", { 9009 })
+FXS.addRole("Slam", { 9015 })
+FXS.addRole("Blast", { 9015, 9006, 9017 })
+FXS.addRole("Heavy", { 9026, 9007 })
+FXS.addRole("Flash", { 9017, 9019 })
+FXS.addRole("Shock", { 9015, 9026 })
+FXS.addRole("Charge", { 9013, 9016 })
+FXS.addRole("Aura", { 9020 })
+FXS.ROLES.Star = { 9111 }                                          -- original Star (Right Arm.Attachment.Star)
+FXS.ROLES.OGround = { 9106, 9107 }                                 -- original Dust + Ring on the ground
+FXS.ROLES.Mass = { 9113, 9116, 9117, 9118, 9119, 9120, 9127 }      -- original "Custom" mass-hit burst: spikes, ring, flash, sparks, hits
+FXS.RED_HOT = Color3.fromRGB(255, 50, 40)
+
+-- coloured parts become red, white / grey stays, black beams become red so they show
+function FXS.tsbColor(cs, beam)
+	local pts = {}
+	for _, k in ipairs(cs.Keypoints) do
+		local _, sat, val = k.Value:ToHSV()
+		local c = k.Value
+		if sat >= 0.2 then
+			c = Color3.fromHSV(0.005, math.min(1, sat + 0.15), math.max(val, 0.6))
+		elseif beam and val < 0.12 then
+			c = FXS.RED_HOT
+		end
+		pts[#pts + 1] = ColorSequenceKeypoint.new(k.Time, c)
 	end
-	local function ring(pos, d0, d1, dur, col, thick)
-		local part = mk(Enum.PartType.Cylinder, Vector3.new(thick or 0.35, d0, d0), col, 0.35, CFrame.new(pos) * CFrame.Angles(0, 0, math.pi / 2), dur + 0.2)
-		tween(part, dur, { Size = Vector3.new(thick or 0.35, d1, d1), Transparency = 1 })
+	return ColorSequence.new(pts)
+end
+
+function FXS.holderAt(cf)
+	local h = Instance.new("Part")
+	h.Anchored = true
+	h.CanCollide = false
+	h.CanQuery = false
+	h.CanTouch = false
+	h.CastShadow = false
+	h.Transparency = 1
+	h.Size = Vector3.new(0.2, 0.2, 0.2)
+	h.CFrame = cf
+	h.Parent = workspace
+	FXS.fxSpawned[#FXS.fxSpawned + 1] = h
+	local at = Instance.new("Attachment")
+	at.Parent = h
+	task.delay(8, function() pcall(function() h:Destroy() end) end)
+	return h, at
+end
+
+-- one recorded emitter: a burst (Emit) or held on for hold seconds; o.limb makes it follow a limb
+function FXS.scaleSeq(seq, k)
+	local pts = {}
+	for _, p in ipairs(seq.Keypoints) do pts[#pts + 1] = NumberSequenceKeypoint.new(p.Time, p.Value * k, p.Envelope * k) end
+	return NumberSequence.new(pts)
+end
+
+function FXS.playTsb(n, cf, o)
+	o = o or {}
+	local e = FXS.TSBFX[n]
+	if not (e and (cf or o.limb)) then return end
+	local fx = Instance.new(e.class)
+	for _, kv in ipairs(e.props) do pcall(function() fx[kv[1]] = kv[2] end) end
+	if e.keep then
+		pcall(function() fx.Size = FXS.scaleSeq(fx.Size, o.scale or (e.noscale and 1 or 1.8)) end)   -- your effects keep their own colours
+	else
+		pcall(function() fx.Color = FXS.tsbColor(fx.Color, false) end)
 	end
-	local function ball(pos, d0, d1, dur, col)
-		local part = mk(Enum.PartType.Ball, Vector3.new(d0, d0, d0), col, 0.2, CFrame.new(pos), dur + 0.2)
-		tween(part, dur, { Size = Vector3.new(d1, d1, d1), Transparency = 1 })
-		return part
+	local at
+	if o.limb then
+		at = Instance.new("Attachment")
+		at.Position = o.off or Vector3.new(0, 0, 0)
+		at.Parent = o.limb
+		FXS.fxSpawned[#FXS.fxSpawned + 1] = at
+	else
+		local _, a = FXS.holderAt(cf)
+		at = a
 	end
-	local function glow(part, col, range, bright, life)
-		local l = Instance.new("PointLight")
-		l.Color, l.Range, l.Brightness = col, range, bright
-		l.Parent = part
-		tween(l, life, { Brightness = 0 })
+	fx.Parent = at
+	if o.hold or e.enabled then
+		fx.Enabled = true
+		task.delay(o.hold or math.min(e.dur or 1.5, 1.2), function() pcall(function() fx.Enabled = false end) end)
+	else
+		fx.Enabled = false
+		fx:Emit(math.max(1, math.floor((e.emit or 10) + 0.5)))
 	end
-	local function snd(g, id, vol, speed)
-		local root = g.parts and g.parts.Root
-		if not (root and type(id) == "string") then return end
+	task.delay((o.hold or e.dur or 2) + 3, function() pcall(function() at:Destroy() end) end)
+end
+
+function FXS.playRole(name, cf)
+	for _, n in ipairs(FXS.ROLES[name] or {}) do pcall(FXS.playTsb, n, cf) end
+end
+
+-- continuous red boost / charge particles on a limb (arms up / big move charge)
+function FXS.spawnAura(v)
+	local limb = rig and rig.parts[v.limb or "Torso"]
+	if not limb then return end
+	for _, n in ipairs(FXS.ROLES.Aura) do pcall(FXS.playTsb, n, nil, { limb = limb, hold = v.life or 2 }) end
+end
+
+-- (the red orb template from the original file is still cloned for the ground orb)
+function FXS.cloneTpl(tpl)
+	local ok, c = pcall(function()
+		local was = tpl.Archivable
+		tpl.Archivable = true
+		local x = tpl:Clone()
+		tpl.Archivable = was
+		return x
+	end)
+	return ok and c or nil
+end
+
+-- the big move: a stream of recorded particle emitters shooting down the beam, a thin bright core and 18 spinning strands
+FXS.BEAM_TEX = { 195, 775, 241 }
+FXS.BEAM_EMIT = { { 2569, 40, 14 }, { 1393, 40, 12 }, { 560, 14, 28 }, { 1317, 90, 5 }, { 397, 50, 6 }, { 2402, 10, 14 }, { 25, 10, 18 } } -- record, rate, size
+function FXS.beamFade(tr)
+	return NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.7), NumberSequenceKeypoint.new(0.06, tr), NumberSequenceKeypoint.new(0.94, tr), NumberSequenceKeypoint.new(1, 0.7) })
+end
+function FXS.newBeam(parent, a0, a1, texId, w0, w1, tr, solidColor)
+	local b = Instance.new("Beam")
+	local keep = texId and FXS.TSBFX[texId] and FXS.TSBFX[texId].keep
+	if texId and FXS.TSBFX[texId] then
+		for _, kv in ipairs(FXS.TSBFX[texId].props) do pcall(function() b[kv[1]] = kv[2] end) end
+		if not keep then b.Color = FXS.tsbColor(b.Color, true) end
+	else
+		b.Texture = ""
+		b.Color = ColorSequence.new(solidColor or FXS.RED_HOT)
+		b.Segments = 1
+	end
+	b.Width0, b.Width1 = w0, w1
+	if keep then b.CurveSize0, b.CurveSize1 = 6, 18 else b.CurveSize0, b.CurveSize1 = 0, 0 end
+	b.FaceCamera = true
+	b.LightEmission = 1
+	b.Transparency = FXS.beamFade(tr)
+	pcall(function() b.Brightness = 4 end)
+	b.Attachment0, b.Attachment1 = a0, a1
+	b.Enabled = true
+	b.Parent = parent
+	return b
+end
+function FXS.beamEmitter(att, rec, rate, size)
+	local e = FXS.TSBFX[rec]
+	if not e then return end
+	local pe = Instance.new("ParticleEmitter")
+	for _, kv in ipairs(e.props) do pcall(function() pe[kv[1]] = kv[2] end) end
+	pcall(function() pe.Color = FXS.tsbColor(pe.Color, false) end)
+	pe.Enabled = true
+	pe.Rate = rate
+	pe.Speed = NumberRange.new(110, 220)
+	pe.Lifetime = NumberRange.new(0.35, 0.55)
+	pe.SpreadAngle = Vector2.new(5, 5)
+	pe.EmissionDirection = Enum.NormalId.Front
+	pe.Acceleration = Vector3.new(0, 0, 0)
+	pe.Drag = 0
+	pe.LockedToPart = false
+	pe.Size = NumberSequence.new(size, size * 0.6)
+	pe.Parent = att
+end
+
+function FXS.spawnBeam(v)
+	local limb = rig and rig.parts[v.limb or "Torso"]
+	local root = rig and rig.parts.Root
+	if not (limb and root and FXS.TSBFX[FXS.UBEAM]) then return end
+	local len, life = v.len or 90, v.life or 2
+	local holders = {}
+	local function newHolder()
+		local h, a = FXS.holderAt(limb.CFrame)
+		holders[#holders + 1] = h
+		return h, a
+	end
+	-- the particle stream shoots from the start holder along the beam (recorded emitters)
+	local p0, a0 = newHolder()
+	for _, be in ipairs(FXS.BEAM_EMIT) do FXS.beamEmitter(a0, be[1], math.floor(be[2] * 0.65), be[3]) end
+	-- 20 spinning strands: 12 of your fancy beam + 8 of the recorded mech-ultimate beams
+	local N, strands = 20, {}
+	for k = 1, N do
+		local q0, b0 = newHolder()
+		local q1, b1 = newHolder()
+		local beam
+		if k <= 12 then
+			beam = FXS.newBeam(q0, b0, b1, FXS.UBEAM, 3, 18, 0.05, nil)
+			strands[k] = { q0, q1, beam, 3, 18 }
+		else
+			beam = FXS.newBeam(q0, b0, b1, FXS.BEAM_TEX[(k - 13) % 3 + 1], 6, 10, 0.1, nil)
+			strands[k] = { q0, q1, beam, 6, 10 }
+		end
+	end
+	local t0, nextBlast, nextRing, conn = os.clock(), 0, 0, nil
+	local function finish()
+		if conn then conn:Disconnect() end
+		for _, h in ipairs(holders) do pcall(function() h:Destroy() end) end
+	end
+	local muzzle = limb.CFrame * CFrame.new(v.off or Vector3.new(0, 0, 0))
+	pcall(FXS.playRole, "Charge", muzzle)
+	pcall(FXS.playRole, "Mass", muzzle)
+	conn = game:GetService("RunService").Heartbeat:Connect(function()
+		local t = os.clock() - t0
+		if t >= life or not (limb.Parent and root.Parent) then finish() return end
+		local L = len * math.min(1, t / 0.2)
+		local dir = root.CFrame.LookVector
+		local start = (limb.CFrame * CFrame.new(v.off or Vector3.new(0, 0, 0))).Position
+		local right = dir:Cross(Vector3.new(0, 1, 0))
+		if right.Magnitude < 0.01 then right = Vector3.new(1, 0, 0) end
+		right = right.Unit
+		local up = right:Cross(dir).Unit
+		p0.CFrame = CFrame.lookAt(start, start + dir)
+		for k, st in ipairs(strands) do
+			local sign = (k % 2 == 0) and 1 or -1
+			local ang = t * 7 * sign + (k / N) * math.pi * 2
+			local r0 = 0.8 + (k % 3) * 0.8
+			local r1 = 4 + 3 * math.sin(t * 4 + k) + (k % 3) * 2
+			local a_end = ang + 2 * sign
+			st[1].CFrame = CFrame.new(start + (right * math.cos(ang) + up * math.sin(ang)) * r0)
+			st[2].CFrame = CFrame.new(start + dir * L + (right * math.cos(a_end) + up * math.sin(a_end)) * r1)
+			local pulse = 1 + 0.18 * math.sin(t * 18 + k)
+			st[3].Width0, st[3].Width1 = st[4] * pulse, st[5] * pulse
+		end
+		if t >= nextRing then   -- original ring pulses travelling down the beam
+			nextRing = t + 0.14
+			local at = start + dir * (L * (0.1 + 0.9 * ((t * 3) % 1)))
+			pcall(FXS.playRole, "Shock", CFrame.lookAt(at, at + dir))
+		end
+		if t >= nextBlast and t > 0.2 then
+			nextBlast = t + 0.7
+			local tip = CFrame.new(start + dir * L) * (root.CFrame - root.CFrame.Position)
+			pcall(FXS.playRole, "Blast", tip)
+			pcall(FXS.playRole, "Mass", tip)
+		end
+	end)
+	task.delay(life + 0.5, finish)
+end
+
+-- a short curved swing streak (your fancy beam) from a limb
+function FXS.spawnStreak(v)
+	local limb = rig and rig.parts[v.limb or "Torso"]
+	local root = rig and rig.parts.Root
+	local e = FXS.TSBFX[FXS.UBEAM]
+	if not (limb and root and e) then return end
+	local dir = root.CFrame.LookVector
+	local start = (limb.CFrame * CFrame.new(v.off or Vector3.new(0, 0, 0))).Position
+	local right = dir:Cross(Vector3.new(0, 1, 0))
+	right = right.Magnitude > 0.01 and right.Unit or Vector3.new(1, 0, 0)
+	local side = v.side or 0
+	local p0, a0 = FXS.holderAt(CFrame.new(start - right * side * 8))
+	local p1, a1 = FXS.holderAt(CFrame.new(start + dir * (v.len or 22) + right * side * 8 + Vector3.new(0, v.rise or 0, 0)))
+	local b = FXS.newBeam(p0, a0, a1, FXS.UBEAM, 2, 12, 0.05, nil)
+	task.delay(v.life or 0.45, function()
+		pcall(function() p0:Destroy() end)
+		pcall(function() p1:Destroy() end)
+	end)
+end
+
+function FXS.spawnWindBack(v)
+	local limb = rig and rig.parts.Torso
+	local e = FXS.TSBFX[9101]
+	if not (limb and e) then return end
+	local ats = {}
+	for _, x in ipairs({ -2.2, -0.7, 0.7, 2.2 }) do   -- along the line of the shoulders on the back
+		local at = Instance.new("Attachment")
+		at.Position = Vector3.new(x, 2.2, 1.5)
+		at.Parent = limb
+		FXS.fxSpawned[#FXS.fxSpawned + 1] = at
+		ats[#ats + 1] = at
+		local pe = Instance.new("ParticleEmitter")
+		for _, kv in ipairs(e.props) do pcall(function() pe[kv[1]] = kv[2] end) end
+		pcall(function() pe.Size = FXS.scaleSeq(pe.Size, 1.4) end)
+		pe.EmissionDirection = Enum.NormalId.Back
+		pe.Speed = NumberRange.new(18, 34)
+		pe.SpreadAngle = Vector2.new(12, 12)
+		pe.Rate = 24
+		pe.Enabled = true
+		pe.Parent = at
+	end
+	task.delay(v.life or 3, function()
+		for _, at in ipairs(ats) do pcall(function() at:Destroy() end) end
+	end)
+end
+
+spawnFx = function(v)
+	if v.fx == "WindBack" then return FXS.spawnWindBack(v) end
+	if v.fx == "Streak" then return FXS.spawnStreak(v) end
+	if v.fx == "Beam" then return FXS.spawnBeam(v) end
+	if v.fx == "Aura" then return FXS.spawnAura(v) end
+	if FXS.ROLES[v.fx] then
+		local pcf = FXS.fxCFrame(v)
+		if pcf then FXS.playRole(v.fx, pcf) end
+		return
+	end
+	local tpl = FXS.FXT[v.fx]
+	local cf = FXS.fxCFrame(v)
+	if not (tpl and cf) then return end
+	local c = FXS.cloneTpl(tpl)
+	if not c then return end
+	local top = c
+	if c:IsA("PVInstance") then
+		pcall(function() c:PivotTo(cf) end)
+	else
+		-- an attachment / emitter on its own needs a part to live on
+		local h = Instance.new("Part")
+		h.Size = Vector3.new(1, 1, 1)
+		h.Transparency = 1
+		h.CFrame = cf
+		c.Parent = h
+		top = h
+	end
+	for _, d in ipairs(top:GetDescendants()) do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+			d.CanCollide = false
+			d.CanQuery = false
+			d.CanTouch = false
+		end
+	end
+	if top:IsA("BasePart") then
+		top.Anchored = true
+		top.CanCollide = false
+		top.CanQuery = false
+		top.CanTouch = false
+	end
+	top.Parent = workspace
+	FXS.fxSpawned[#FXS.fxSpawned + 1] = top
+	for _, d in ipairs(top:GetDescendants()) do
+		if d:IsA("ParticleEmitter") then
+			local count = d:GetAttribute("EmitCount") or math.max(1, math.floor(d.Rate / 4))
+			local delay = d:GetAttribute("EmitDelay") or 0
+			task.delay(delay, function()
+				if d.Parent then pcall(function() d:Emit(count) end) end
+			end)
+		end
+	end
+	if v.fx == "Orb" then
+		-- the red energy orb on the ground grows and fades out
+		local mesh = top:FindFirstChildOfClass("SpecialMesh")
+		local ts = game:GetService("TweenService")
+		local info = TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		if mesh then pcall(function() ts:Create(mesh, info, { Scale = mesh.Scale * 4 }):Play() end) end
+		pcall(function() ts:Create(top, info, { Transparency = 1 }):Play() end)
+	end
+	task.delay(v.life or 3, function() pcall(function() top:Destroy() end) end)
+end
+
+FXS.ABS = 2.5
+FXS.abBusy = false
+FXS.abToken = 0
+FXS.AB_MOUNT = { BlasterL = "Left Arm", ["Arm BoostterrrrL"] = "Left Arm", ["Arm BoostterrrrR"] = "Right Arm", HumanoidRootPart = "Root" }
+-- effects that turn red; the others keep their original orange / white
+FXS.AB_RED = { Flash = true, Flash2 = true, Wave = true, Wave2 = true, FastShock1 = true, FastShock2 = true, Sparks = true, SpeedLines = true, Rays = true,
+	["Water.5"] = true, Water = true, ["2.5"] = true, ["2"] = true, Beam2 = true, Beam = true }
+FXS.BEAM_ID = "107067953428369"      -- the old beam animation (4.2s), its sounds stay in FXS.SFX
+FXS.BEAM_HOLD = 1.0                 -- seconds the beam stays out
+FXS.BEAM_OFFSET = 0.12               -- the recorded beam fires at 2.08s, the old animation fires at 2.2s
+
+function FXS.scaleCF(cf)
+	local p = cf.Position
+	return CFrame.new(p * FXS.ABS) * (cf - p)
+end
+
+function FXS.eachProp(props, fn)
+	for k, v in pairs(props) do
+		if type(k) == "number" then fn(v[1], v[2]) else fn(k, v) end
+	end
+end
+
+-- the Beam part of the recorded file sat behind the root: mirror its z so the beam goes out the front
+function FXS.flipZ(m)
+	if m and m.part == "Beam" and m.cf then
+		local p = m.cf.Position
+		m.cf = CFrame.new(p.X, p.Y, -p.Z) * (m.cf - p)
+	end
+end
+
+function FXS.buildBeam()
+	local list = {}
+	for _, e in ipairs(FXS.loadBeam()) do
+		if e.kind == "vfx" then
+			FXS.flipZ(e.mount) FXS.flipZ(e.att0) FXS.flipZ(e.att1)
+			if FXS.AB_RED[e.name] then e.red = true end
+			if e.class == "Beam" or (e.mount and e.mount.part == "Beam") then e.dur = math.min(e.dur or FXS.BEAM_HOLD, FXS.BEAM_HOLD) end
+			e.t = (e.t or 0) + FXS.BEAM_OFFSET
+			table.insert(list, e)
+		end
+	end
+	return list
+end
+
+-- attachment for an effect: on a rig limb, following the root (beam), or on a still point placed where the root is right now
+function FXS.abMount(m, follow)
+	local cf = FXS.scaleCF((m and m.cf) or CFrame.new())
+	local name = m and m.part
+	local limbName = name and FXS.AB_MOUNT[name]
+	local limb = limbName and rig.parts[limbName]
+	local att = Instance.new("Attachment")
+	if limb then
+		att.CFrame = (limbName == "Root") and cf or (CFrame.new(0, -2.5, 0) * cf)
+		att.Parent = limb
+		return att, att
+	end
+	local root = rig.parts.Root
+	if follow then
+		att.CFrame = cf
+		att.Parent = root
+		return att, att
+	end
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Transparency = 1
+	p.Size = Vector3.new(0.2, 0.2, 0.2)
+	p.CFrame = root.CFrame * cf
+	p.Parent = workspace
+	att.Parent = p
+	return att, p
+end
+
+function FXS.abFx(e)
+	if not (rig and rig.parts.Root) then return end
+	if e.kind == "sfx" then
 		local s = Instance.new("Sound")
-		s.SoundId = id
-		s.Volume = math.min(tonumber(vol) or 1, 5)
-		s.PlaybackSpeed = tonumber(speed) or 1
-		s.RollOffMaxDistance = 300
-		s.Parent = root
+		FXS.eachProp(e.props, function(k, v) pcall(function() s[k] = v end) end)
+		s.Parent = rig.parts.Root
 		s:Play()
-		Debris:AddItem(s, 8)
+		task.delay((e.dur or 5) + 1, function() pcall(function() s:Destroy() end) end)
+		return
 	end
-	local function groundPos(g)
-		local r = g.parts.Root
-		local params = RaycastParams.new()
-		params.FilterType = Enum.RaycastFilterType.Exclude
-		params.FilterDescendantsInstances = { g.model, g.char }
-		local hit = workspace:Raycast(r.Position, Vector3.new(0, -80, 0), params)
-		return hit and (hit.Position + Vector3.new(0, 0.25, 0)) or (r.Position - Vector3.new(0, 3, 0))
+	local cls = e.class
+	local fx = Instance.new(cls)
+	fx.Name = e.name or cls
+	FXS.eachProp(e.props, function(k, v) pcall(function() fx[k] = v end) end)
+	local life = (e.dur or 2) + 2
+	if cls == "Beam" then
+		local a0, h0 = FXS.abMount(e.att0 or e.mount, true)
+		local a1, h1 = FXS.abMount(e.att1 or e.mount, true)
+		pcall(function()
+			fx.Width0 = fx.Width0 * FXS.ABS
+			fx.Width1 = fx.Width1 * FXS.ABS
+			fx.TextureLength = fx.TextureLength * FXS.ABS
+		end)
+		if e.red then pcall(function() fx.Color = FXS.tsbColor(fx.Color, true) end) end
+		fx.Attachment0, fx.Attachment1 = a0, a1
+		fx.Parent = a0
+		local hold = e.dur or FXS.BEAM_HOLD
+		task.delay(hold, function()
+			pcall(function() game:GetService("TweenService"):Create(fx, TweenInfo.new(0.2), { Width0 = 0, Width1 = 0 }):Play() end)
+		end)
+		task.delay(hold + 0.3, function()
+			pcall(function() fx:Destroy() end)
+			pcall(function() h0:Destroy() end)
+			pcall(function() h1:Destroy() end)
+		end)
+		return
 	end
-	local function fxPos(g, ev)
-		if ev.g == 1 then return groundPos(g) end
-		local limb = g.parts[ev.l or "Torso"] or g.parts.Torso
-		local o = ev.o
-		return (limb.CFrame * CFrame.new(o and Vector3.new(o[1], o[2], o[3]) or Vector3.zero)).Position
+	local att, holder = FXS.abMount(e.mount, e.mount and e.mount.part == "Beam")
+	if cls == "ParticleEmitter" then
+		pcall(function()
+			fx.Size = FXS.scaleSeq(fx.Size, 2)
+			local sp = fx.Speed
+			fx.Speed = NumberRange.new(sp.Min * 2, sp.Max * 2)
+			fx.Acceleration = fx.Acceleration * 2
+		end)
+		if e.red then pcall(function() fx.Color = FXS.tsbColor(fx.Color, false) end) end
+		fx.Parent = att
+		if e.enabled then
+			fx.Enabled = true
+			task.delay(e.dur or 1.5, function() pcall(function() fx.Enabled = false end) end)
+		else
+			fx.Enabled = false
+			fx:Emit(e.emit or 10)
+		end
+	else
+		fx.Parent = att
+	end
+	task.delay(life, function()
+		pcall(function() fx:Destroy() end)
+		pcall(function() holder:Destroy() end)
+	end)
+end
+
+FXS.solSlam = {
+  {cf={0,-3,-20,1,0,0,0,1,0,0,0,1},sz=nil,em={
+    {cnt=1,dl=0,Texture="rbxassetid://6673021984",Brightness=15,LightInfluence=0,ZOffset=5,FlipbookMode=1,Lifetime={2.5,2.5},Speed={0.0019,0.0019},Rotation={-360,360},RotSpeed={-10,10},FlipbookFramerate={16,16},Size={0,29.447,0.04,31.565,0.139,33.528,0.344,35.745,0.539,37.033,0.76,37.926,1,38.281},Transparency={0,0.5,0.092,0.647,0.225,0.769,0.439,0.893,0.62,0.955,0.811,0.99,1,1},Color={0,0.937,0.329,0.145,1,0.937,0.329,0.145}}}},
+  {cf={0,-3,-20.025,1,0,0,0,1,0,0,0,1},sz={10,0.1,16},em={
+    {cnt=5,dl=0,Texture="rbxassetid://103104593098163",Brightness=15,LightInfluence=0,Orientation=1,FlipbookLayout=2,FlipbookMode=1,Lifetime={0.25,0.7},Speed={0.001,0.001},Rotation={-360,360},Size={0,0,1,4},Color={0,1,0.184,0.078,1,1,0.184,0.078}},
+    {cnt=1,dl=0,Texture="rbxassetid://13486412595",Brightness=15,LightInfluence=0,Orientation=2,FlipbookLayout=2,FlipbookMode=1,Lifetime={0.25,0.5},Speed={0.001,0.001},Rotation={-360,360},Size={0,0,1,2},Color={0,1,0.184,0.078,1,1,0.184,0.078},SpreadAngle={-360,360}},
+    {cnt=1,dl=0,Texture="rbxassetid://17207695762",Brightness=25,LightInfluence=0,Orientation=2,FlipbookLayout=2,FlipbookMode=1,Lifetime={0.8,1},Speed={0.001,0.001},Rotation={-90,-90},Size={0,1,1,3},Transparency={0,0,0.268,0.188,0.445,0.356,0.585,0.494,0.804,0.712,0.94,0.9,1,1},Color={0,1,0.184,0.078,1,1,0.184,0.078},Acceleration={0,10,0}}}},
+  {cf={0,-3,-20.025,1,0,0,0,1,0,0,0,1},sz=nil,em={
+    {cnt=1,dl=0,Texture="rbxassetid://11155929795",Brightness=0.3,LightInfluence=0,ZOffset=0.1,Orientation=3,EmissionDirection=4,Lifetime={4,4},Speed={0.001,0.001},Rotation={-360,360},FlipbookFramerate={0.4662,0.4662},Size={0,20,1,20},Transparency={0,0.4,0.018,0.562,0.056,0.725,0.103,0.869,0.147,0.95,0.221,1,1,1},Color={0,0.169,0.031,0.004,1,0.169,0.031,0.004}},
+    {cnt=1,dl=0,Texture="rbxassetid://7524756305",Brightness=35,LightInfluence=0,ZOffset=0.1,Orientation=3,EmissionDirection=4,Lifetime={1.9,1.9},Speed={0.0012,0.0012},Rotation={-360,360},FlipbookFramerate={3.6512,3.6512},Size={0,14.4,1,14.4},Transparency={0,0,0.057,0,0.335,0,0.418,0.663,0.462,0.856,0.597,1,1,1},Color={0,1,0.184,0.078,0.497,0.01,0.003,0.002,1,0,0,0}},
+    {cnt=1,dl=0,Texture="rbxassetid://70529348714314",Brightness=15,LightEmission=-1,LightInfluence=0,ZOffset=0.1,Orientation=3,EmissionDirection=4,FlipbookLayout=2,FlipbookMode=1,Lifetime={4,4},Speed={0.001,0.001},Rotation={-360,360},Size={0,15,1,15},Transparency={0,0.875,1,1},Color={0,0,0,0,1,0,0,0}},
+    {cnt=1,dl=0,Texture="rbxassetid://7216852799",Brightness=15,LightInfluence=0,ZOffset=0.1,Orientation=3,EmissionDirection=4,Lifetime={2,2},Speed={0.001,0.001},Rotation={-360,360},FlipbookFramerate={3.6512,3.6512},Size={0,13,1,13},Transparency={0,0,0.057,0,0.335,0,0.418,0.663,0.462,0.856,0.597,1,1,1},Color={0,1,0.184,0.078,0.497,0.01,0.003,0.002,1,0,0,0}},
+    {cnt=1,dl=0,Texture="rbxassetid://16034329589",Brightness=25,LightInfluence=0,ZOffset=0.1,Orientation=3,EmissionDirection=4,Lifetime={1.5,1.5},Speed={0.001,0.001},Size={0,12,1,12},Transparency={0,0,1,1},Color={0,1,0.184,0.078,0.497,0.01,0.003,0.002,1,0,0,0}}}},
+  {cf={0,-3,-20,1,0,0,0,1,0,0,0,1},sz=nil,em={
+    {cnt=4,dl=0,Texture="rbxassetid://101324652618658",Brightness=15,Drag=4,LightEmission=0.5,LightInfluence=0,ZOffset=0.1,Orientation=2,EmissionDirection=5,FlipbookLayout=2,FlipbookMode=1,Lifetime={0.7321,1.292},Speed={10,30},Rotation={-360,360},FlipbookFramerate={1.4176,1.4176},Size={0,0.001,0.012,0.484,0.04,1.129,0.133,2.553,0.179,3.145,0.228,3.44,1,3.44},Squash={0,0,1,0.337},Color={0,1,0.184,0.078,1,0.937,0.329,0.145},SpreadAngle={0,180}},
+    {cnt=15,dl=0,Texture="rbxassetid://16171528032",Brightness=200,Drag=2,LightEmission=-2,LightInfluence=0,ZOffset=0.1,FlipbookMode=1,Lifetime={1.2,2},Speed={15,30},Rotation={-360,360},RotSpeed={97.2,162},FlipbookFramerate={1.1482,1.1482},Size={0,0.671,1,0},Color={0,1,0.184,0.078,1,0.937,0.329,0.145},SpreadAngle={-360,360},Acceleration={0,-2,0}},
+    {cnt=1,dl=0,Texture="rbxassetid://118323587821210",Brightness=30,Drag=6.1662,LightEmission=-0.2,LightInfluence=0,ZOffset=0.125,FlipbookLayout=3,FlipbookMode=1,Lifetime={1.0805,1.9067},Speed={54.208,54.208},FlipbookFramerate={0.9606,0.9606},Size={0,0.002,0.012,1.941,0.04,4.529,0.133,10.243,0.179,12.615,0.228,13.801,1,13.801},Transparency={0,0,0.211,0,1,1},Squash={0,0,1,0.975},Color={0,1,0.184,0.078,1,0.937,0.329,0.145},SpreadAngle={90,90}},
+    {cnt=8,dl=0,Texture="rbxassetid://17391818367",Brightness=50,Drag=4.699,LightEmission=-2,LightInfluence=0,ZOffset=4,FlipbookMode=3,Lifetime={0.2756,0.7874},Speed={30,60},FlipbookFramerate={1.3716,1.3716},Size={0,0,0.256,0,0.496,0.027,0.676,0.346,0.698,1.203,0.891,0.031,1,0},Squash={0,0,0.118,0.413,0.272,-0.3,0.402,0.45,0.543,0.3,0.644,0.375,1,0},Color={0,1,0.184,0.078,1,0.937,0.329,0.145},SpreadAngle={-360,360}}}},
+  {cf={0,-3,-20,1,0,0,0,1,0,0,0,1},sz=nil,em={
+    {cnt=3,dl=0,Texture="rbxassetid://125286709104562",Brightness=5,Drag=6.55,LightEmission=-1,LightInfluence=0,Orientation=2,FlipbookLayout=2,FlipbookMode=1,Lifetime={1.8018,1.8018},Speed={10.1451,40.5805},Rotation={-360,360},FlipbookFramerate={1.3553,1.3553},Size={0,0.001,0.012,0.688,0.04,1.605,0.133,3.631,0.179,4.472,0.228,4.892,1,4.892},Transparency={0,0.162,0.023,0.319,0.071,0.494,0.131,0.619,0.208,0.744,0.279,0.8,1,0.8},Squash={0,0,1,0.337},Color={0,0,0,0,1,0,0,0},SpreadAngle={-360,360}},
+    {cnt=4,dl=0,Texture="rbxassetid://16867383201",Brightness=5,Drag=6.55,LightEmission=-1,LightInfluence=0,Orientation=1,FlipbookLayout=2,FlipbookMode=1,Lifetime={1.8018,1.8018},Speed={10.1451,40.5805},Rotation={-45,45},FlipbookFramerate={1.3553,1.3553},Size={0,0.001,0.012,0.688,0.04,1.605,0.133,3.631,0.179,4.472,0.228,4.892,1,4.892},Transparency={0,0.162,0.023,0.319,0.071,0.494,0.131,0.619,0.208,0.744,0.279,0.8,1,0.8},Squash={0,0,0.358,0.3,1,0.337},Color={0,0,0,0,1,0,0,0},SpreadAngle={-360,360}},
+    {cnt=2,dl=0,Texture="rbxassetid://87604394896847",Brightness=5,Drag=6.55,LightEmission=-1,LightInfluence=0,Orientation=2,FlipbookLayout=2,FlipbookMode=1,Lifetime={1.8018,1.8018},Speed={0.0223,0.0223},Rotation={-360,360},FlipbookFramerate={1.3553,1.3553},Size={0,0.002,0.012,1.816,0.04,4.238,0.133,9.586,0.179,11.806,0.228,12.916,1,12.916},Transparency={0,0.162,0.023,0.319,0.071,0.494,0.131,0.619,0.208,0.744,0.279,0.8,1,0.8},Squash={0,0,1,-1.463},Color={0,0,0,0,1,0,0,0},SpreadAngle={-360,360}}}},
+  {cf={0,-3,-20.025,1,0,0,0,1,0,0,0,1},sz={3,1,10},em={
+    {cnt=5,dl=0,Texture="rbxassetid://84849028410631",Brightness=10,Drag=5.6,LightInfluence=0,ZOffset=2,Orientation=2,Shape=3,ShapePartial=0.5,FlipbookLayout=2,FlipbookMode=1,VelocityInheritance=1,Lifetime={0.25,0.875},Speed={0,86.4},Rotation={-90,-90},Size={0,0,0.1,10.193,1,0},Squash={0,0,0.1,0.25,1,0},Color={0,1,0.184,0.078,1,0.937,0.329,0.145}},
+    {cnt=5,dl=0,Texture="rbxassetid://107420715710066",Drag=5.6,LightInfluence=0,ZOffset=2,Shape=3,ShapePartial=0.5,FlipbookMode=1,VelocityInheritance=1,Lifetime={0.25,0.625},Speed={0,72},Rotation={-360,360},Size={0,0,0.1,10.618,1,0},Transparency={0,0,1,1},Color={0,1,0.184,0.078,1,0.937,0.329,0.145},SpreadAngle={20,20}},
+    {cnt=5,dl=0,Texture="rbxassetid://125570183631896",Brightness=25,Drag=7,LightInfluence=0,TimeScale=0.75,ZOffset=2,Orientation=2,Shape=3,ShapePartial=0.5,FlipbookMode=1,VelocityInheritance=1,Lifetime={0.7,0.7},Speed={0,60},Rotation={-360,360},RotSpeed={-100,100},Size={0,0,0.1,2.973,1,0},Color={0,1,0.184,0.078,1,0.937,0.329,0.145}},
+    {cnt=5,dl=0,Texture="rbxassetid://127816126678833",Brightness=20,Drag=5,LightEmission=-1,LightInfluence=0,ZOffset=-1,FlipbookLayout=2,FlipbookMode=1,Lifetime={0.4,0.7},Speed={0,60},Rotation={-360,360},FlipbookFramerate={1.9291,1.9291},Size={0,8.494,1,8.494},Transparency={0,0,0.2,0.013,0.3,0.031,0.5,0.111,0.7,0.324,0.8,0.615,1,1},Color={0,1,0.184,0.078,1,0.937,0.329,0.145},SpreadAngle={20,20},Acceleration={0,0,24}},
+    {cnt=4,dl=0,Texture="rbxassetid://17323225068",Brightness=25,Drag=7,LightInfluence=0,ZOffset=3,Orientation=2,Shape=3,ShapePartial=0.5,FlipbookLayout=2,FlipbookMode=1,VelocityInheritance=1,Lifetime={0.2,0.2},Speed={0,38.2239},Rotation={-360,360},FlipbookFramerate={16,16},Size={0,19.112,0.095,12.3,0.228,6.857,0.452,2.579,0.632,0.981,0.816,0.215,1,0},Squash={0,0,0.1,0.25,1,0},Color={0,1,0.184,0.078,1,0.937,0.329,0.145},Acceleration={0,114.672,-133.784}},
+    {cnt=5,dl=0,Texture="rbxassetid://102585449614606",Brightness=25,Drag=7,LightInfluence=0,ZOffset=5,Orientation=2,Shape=3,ShapePartial=0.5,FlipbookLayout=4,FlipbookMode=1,VelocityInheritance=1,Lifetime={0.2,0.2},Speed={0,65.34},Rotation={-360,360},FlipbookFramerate={16,16},Size={0,32.67,0.095,21.026,0.228,11.722,0.452,4.409,0.632,1.677,0.816,0.367,1,0},Squash={0,0,0.1,0.25,1,0},Color={0,1,0.184,0.078,1,1,0.184,0.078},Acceleration={0,196.02,-228.69}},
+    {cnt=8,dl=0,Texture="http://www.roblox.com/asset/?id=81575182597575",Brightness=5,Drag=2,LightInfluence=0.5,ZOffset=0.3,FlipbookLayout=1,FlipbookMode=1,FlipbookStartRandom=true,Lifetime={0.5,0.5},Speed={108,108},Rotation={-180,180},FlipbookFramerate={0,0},Size={0,0,0.016,0.226,1,0},Color={0,0.243,0.243,0.243,1,0.243,0.243,0.243},SpreadAngle={45,45},Acceleration={0,-300,0}},
+    {cnt=8,dl=0,Texture="http://www.roblox.com/asset/?id=81575182597575",Brightness=3,Drag=2,LightEmission=-0.2,LightInfluence=0,ZOffset=2,FlipbookLayout=1,FlipbookMode=2,FlipbookStartRandom=true,Lifetime={0.5,0.5},Speed={108,108},Rotation={-360,360},FlipbookFramerate={1,3},Size={0,1.812,0.2,1.053,0.3,0.866,0.5,0.558,0.7,0.302,0.8,0.189,1,0},Color={0,0.243,0.243,0.243,1,0.243,0.243,0.243},SpreadAngle={45,45},Acceleration={0,-300,0}},
+    {cnt=2,dl=0,Texture="rbxassetid://109916114854926",Brightness=0,Drag=3.8008,LightEmission=0.3,Orientation=1,FlipbookMode=1,Lifetime={0.7893,1.8944},Speed={12.4055,47.1108},Rotation={-360,360},RotSpeed={-3.1673,3.1673},Size={0,0,0.2,0.963,0.3,2.256,0.5,5.234,0.7,7.549,0.8,8.449,1,9.874},Transparency={0,1,0.044,0,0.508,0.229,0.746,0.876,1,1},Squash={0,0,1,-0.015},Color={0,0.616,0.616,0.616,1,0.616,0.616,0.616},SpreadAngle={30,30},Acceleration={0,-8.64,0}},
+    {cnt=2,dl=0,Texture="rbxassetid://125085407527682",Brightness=0,Drag=4.2442,LightEmission=-0.3,TimeScale=0.7,ZOffset=1.25,FlipbookLayout=2,FlipbookMode=1,Lifetime={0.6,1},Speed={18.979,85.4054},Rotation={-360,360},RotSpeed={-3.1673,3.1673},Size={0,0,0.2,4.945,0.3,5.482,0.5,6.26,0.7,6.909,0.8,7.217,1,7.817},Transparency={0,0.492,0.2,0.693,0.5,0.892,0.775,0.968,1,1},Squash={0,0,1,0.005},Color={0,0.616,0.616,0.616,1,0.616,0.616,0.616},SpreadAngle={30,30},Acceleration={0,-8.64,0}},
+    {cnt=2,dl=0,Texture="rbxassetid://116535655897049",LightEmission=0.4,LightInfluence=0,ZOffset=-0.5,FlipbookMode=1,Lifetime={0.4,0.7},Speed={28.4685,56.9369},Rotation={-15,15},Size={0,0,0.2,2.801,0.3,3.228,0.5,3.897,0.7,4.532,0.8,4.852,1,5.504},Transparency={0,0,0.1,0.549,0.48,0.831,0.774,0.913,1,1},Color={0,0.616,0.616,0.616,1,0.616,0.616,0.616},SpreadAngle={30,30},Acceleration={0,-8.64,0}},
+    {cnt=2,dl=0,Texture="rbxassetid://118726955290846",Brightness=4,Drag=2.5338,LightEmission=-0.5,LightInfluence=0,Orientation=2,FlipbookMode=1,Lifetime={0.4,0.4},Speed={30.8408,102.8028},Size={0,0,0.2,9.98,0.3,11.945,0.5,14.211,0.7,16.116,0.8,17.066,1,19.012},Transparency={0,1,0.059,0.841,1,1},Color={0,0.443,0.443,0.443,1,0.443,0.443,0.443},SpreadAngle={25,25}},
+    {cnt=2,dl=0,Texture="rbxassetid://17612093017",Drag=15,LightInfluence=0,ZOffset=-0.003,FlipbookLayout=4,FlipbookMode=1,Lifetime={0.4,0.7333},Speed={4.5,94.5},Rotation={-360,360},RotSpeed={-15,15},FlipbookFramerate={16,16},Size={0,0,0.067,1.27,0.164,2.463,0.366,3.723,0.566,4.239,0.782,4.452,1,4.5},Color={0,1,0.184,0.078,1,0.937,0.329,0.145},SpreadAngle={20,20}},
+    {cnt=5,dl=0,Texture="rbxassetid://101845528452864",Brightness=15,Drag=2,LightInfluence=0,ZOffset=-0.001,FlipbookLayout=2,FlipbookMode=1,Lifetime={1,1},Speed={0.12,30},Rotation={-360,360},RotSpeed={-10,10},FlipbookFramerate={16,16},Size={0,3.78,0.098,6.161,0.233,8.057,0.455,9.599,0.634,10.203,0.817,10.499,1,10.584},Transparency={0,0,0.154,0.193,0.374,0.644,0.477,0.779,0.646,0.913,0.822,0.981,1,1},Color={0,1,0.184,0.078,1,0.937,0.329,0.145}},
+    {cnt=2,dl=0,Texture="rbxassetid://11446801985",Brightness=5,Drag=2,LightInfluence=0,FlipbookLayout=3,FlipbookMode=1,Lifetime={1,1},Speed={0.12,30},Rotation={-360,360},RotSpeed={-10,10},FlipbookFramerate={16,16},Size={0,3.024,0.154,4.487,0.374,7.896,0.477,8.913,0.646,9.93,0.822,10.44,1,10.584},Transparency={0,0,0.316,0.025,0.442,0.051,0.628,0.124,0.803,0.283,0.892,0.484,1,1},Color={0,1,0.184,0.078,1,0.937,0.329,0.145}},
+    {cnt=2,dl=0,Texture="rbxassetid://17612093017",Brightness=10,Drag=15,LightInfluence=0,FlipbookLayout=4,FlipbookMode=1,Lifetime={0.4,0.7333},Speed={4.5,94.5},Rotation={-360,360},RotSpeed={-15,15},FlipbookFramerate={16,16},Size={0,0,0.067,1.27,0.164,2.463,0.366,3.723,0.566,4.239,0.782,4.452,1,4.5},Color={0,1,0.184,0.078,1,0.937,0.329,0.145},SpreadAngle={20,20}},
+    {cnt=8,dl=0,Texture="rbxassetid://14394427356",Brightness=15,Drag=2.8,LightInfluence=0,FlipbookLayout=4,FlipbookMode=1,Lifetime={0.7143,1.2857},Speed={25.2,67.2},Rotation={-360,360},RotSpeed={-70,70},FlipbookFramerate={16,16},Size={0,0,0.235,0.389,0.424,0.646,0.628,0.84,0.848,0.837,0.975,0.466,1,0},Color={0,1,0.184,0.078,1,1,0.184,0.078},SpreadAngle={15,15},Acceleration={0,-48,0}},
+    {cnt=8,dl=0,Texture="rbxassetid://84606219527794",Brightness=15,Drag=2.8,LightInfluence=0,FlipbookLayout=4,FlipbookMode=1,Lifetime={1.1429,1.5},Speed={25.2,67.2},Rotation={-360,360},RotSpeed={-70,70},FlipbookFramerate={16,16},Size={0,0,0.235,0.389,0.424,0.646,0.628,0.84,0.848,0.837,0.975,0.466,1,0},Color={0,1,0.184,0.078,1,1,0.184,0.078},SpreadAngle={15,15},Acceleration={0,-48,0}},
+    {cnt=8,dl=0,Texture="rbxassetid://100157595400098",Brightness=15,Drag=2.8,LightInfluence=0,FlipbookLayout=4,FlipbookMode=1,Lifetime={0.7143,1.2857},Speed={25.2,67.2},Rotation={-360,360},RotSpeed={-70,70},FlipbookFramerate={16,16},Size={0,2.4,0.255,2.179,0.432,1.965,0.684,1.537,0.885,0.97,0.968,0.524,1,0},Color={0,1,0.184,0.078,1,1,0.184,0.078},SpreadAngle={15,15},Acceleration={0,-48,0}}}},
+  {cf={0,-3,-20.025,1,0,0,0,1,0,0,0,1},sz=nil,em={
+    {cnt=1,dl=0,Texture="rbxassetid://12800351319",Brightness=15,LightInfluence=0,ZOffset=-0.5,Orientation=2,FlipbookLayout=4,FlipbookMode=1,Lifetime={0.2,0.2},Speed={0.363,0.363},Rotation={180,180},FlipbookFramerate={4,4},Size={0,18.15,0.154,14.638,0.374,6.454,0.477,4.011,0.646,1.57,0.822,0.346,1,0},Squash={0,0,0.054,-0.829,0.185,-1.451,0.426,-1.829,0.616,-1.941,0.808,-1.988,1,-2},Color={0,1,0.184,0.078,1,0.937,0.329,0.145}}}},
+  {cf={0,-3,-20.025,1,0,0,0,0,1,0,-1,0},sz=nil,em={
+    {cnt=1,dl=0,Texture="rbxassetid://109440284900004",Brightness=0,Drag=1.9795,LightInfluence=0,Orientation=3,EmissionDirection=2,FlipbookLayout=2,FlipbookMode=1,Lifetime={0.4,0.8},Speed={0.0117,1.17},Rotation={-360,360},RotSpeed={-50,50},FlipbookFramerate={0.5,0.5},Size={0,5.85,0.082,8.928,0.217,11.277,0.446,13.021,0.629,13.655,0.814,13.956,1,14.04},Transparency={0,1,0.03,0.918,1,1},Color={0,0.518,0.518,0.518,1,0.518,0.518,0.518},SpreadAngle={360,-360}},
+    {cnt=1,dl=0,Texture="rbxassetid://109440284900004",Drag=1.9795,LightEmission=1,LightInfluence=0,Orientation=3,EmissionDirection=2,FlipbookLayout=2,FlipbookMode=1,Lifetime={0.4,0.8},Speed={0.0117,1.17},Rotation={-360,360},RotSpeed={-50,50},FlipbookFramerate={0.5,0.5},Size={0,5.85,0.082,8.928,0.217,11.277,0.446,13.021,0.629,13.655,0.814,13.956,1,14.04},Transparency={0,1,0.03,0.918,1,1},Color={0,0.518,0.518,0.518,1,0.518,0.518,0.518},SpreadAngle={360,-360}},
+    {cnt=2,dl=0,Texture="rbxassetid://10149702982",LightEmission=1,LightInfluence=0,Orientation=3,EmissionDirection=2,Lifetime={0.1,0.3},Speed={0.0117,1.17},Rotation={45,45},RotSpeed={-55.427,55.427},FlipbookFramerate={0.5,0.5},Size={0,5.85,0.082,10.247,0.217,13.603,0.446,16.095,0.629,17,0.814,17.43,1,17.55},Transparency={0,0,0.043,0.356,0.114,0.625,0.241,0.819,0.395,0.9,1,1},Color={0,1,1,1,1,1,1,1},SpreadAngle={360,-360}},
+    {cnt=2,dl=0,Texture="rbxassetid://127240797498085",Brightness=2,LightEmission=0.2,LightInfluence=0.6,Orientation=3,EmissionDirection=2,Lifetime={1.7489,2.9149},Speed={0.0117,1.17},Rotation={-360,360},RotSpeed={-85.767,85.767},FlipbookFramerate={1.4,1.4},Size={0,0.099,0.2,11.209,0.4,13.929,0.6,14.622,0.7,14.733,0.9,14.793,1,14.795},Transparency={0,0.8,0.2,0.951,0.3,0.976,0.5,0.994,0.7,0.999,0.8,1,1,1},Color={0,1,1,1,1,1,1,1},SpreadAngle={360,-360}},
+    {cnt=1,dl=0,Texture="rbxassetid://15855894460",Brightness=0.1,LightEmission=1,LightInfluence=0,TimeScale=0.9,Orientation=3,EmissionDirection=2,Lifetime={0.9452,1.5124},Speed={0.0117,1.17},Rotation={-360,360},RotSpeed={-15.8693,15.8693},FlipbookFramerate={0.8072,0.8072},Size={0,2.343,0.2,24.185,0.4,29.533,0.6,30.896,0.7,31.113,0.9,31.231,1,31.235},Transparency={0,0.4,0.2,0.852,0.3,0.927,0.5,0.983,0.7,0.997,0.8,0.999,1,1},Color={0,1,1,1,1,0,0,0},SpreadAngle={360,-360}},
+    {cnt=1,dl=0,Texture="rbxassetid://102929865519087",Brightness=0.1,LightEmission=1,LightInfluence=0,TimeScale=0.9,Orientation=3,EmissionDirection=2,Lifetime={0.9452,1.5124},Speed={0.0117,1.17},Rotation={-360,360},RotSpeed={-15.8693,15.8693},FlipbookFramerate={0.8072,0.8072},Size={0,2.343,0.2,24.185,0.4,29.533,0.6,30.896,0.7,31.113,0.9,31.231,1,31.235},Transparency={0,0.4,0.2,0.852,0.3,0.927,0.5,0.983,0.7,0.997,0.8,0.999,1,1},Color={0,1,1,1,1,0,0,0},SpreadAngle={360,-360}}}},
+  {cf={0,-3,-20.025,1,0,0,0,0,1,0,-1,0},sz=nil,em={
+    {cnt=4,dl=0,Texture="rbxassetid://11943560085",Brightness=0.4,LightEmission=1,LightInfluence=0,Orientation=3,FlipbookLayout=4,FlipbookMode=1,Lifetime={1,2},Speed={0.0013,0.0013},Rotation={-360,360},RotSpeed={-10,10},FlipbookFramerate={16,16},Size={0,0,0.043,8.209,0.165,14.646,0.412,18.127,0.608,18.936,0.804,19.136,1,19.013},Transparency={0,0.95,0.108,0.955,0.327,0.978,0.477,0.989,0.704,0.997,1,1},Color={0,1,1,1,1,1,1,1},SpreadAngle={360,-360}},
+    {cnt=12,dl=0,Texture="rbxassetid://82958008646366",Brightness=0.7,LightEmission=1,LightInfluence=0,Orientation=3,FlipbookLayout=4,FlipbookMode=1,Lifetime={0.2,0.2},Speed={0.0013,0.0013},Rotation={-360,360},FlipbookFramerate={16,16},Size={0,0,0.043,8.209,0.165,14.646,0.412,18.127,0.608,18.936,0.804,19.136,1,19.013},Transparency={0,0.95,0.108,0.955,0.327,0.978,0.477,0.989,0.704,0.997,1,1},Color={0,1,1,1,1,1,1,1},SpreadAngle={360,-360}},
+    {cnt=2,dl=0,Texture="rbxassetid://89531304475987",Brightness=0.4,LightEmission=1,LightInfluence=0,Orientation=3,FlipbookLayout=2,FlipbookMode=1,Lifetime={1,2},Speed={0.0013,0.0013},Rotation={-360,360},RotSpeed={-10,10},FlipbookFramerate={16,16},Size={0,6.338,0.094,10.93,0.223,14.732,0.446,17.751,0.629,18.754,0.814,19.097,1,19.013},Transparency={0,0.95,0.108,0.955,0.327,0.978,0.477,0.989,0.704,0.997,1,1},Color={0,1,1,1,1,1,1,1},SpreadAngle={360,-360}}}},
+  {cf={0,-3,-20.025,1,0,0,0,0,1,0,-1,0},sz=nil,em={
+    {cnt=1,dl=0,Texture="rbxassetid://15415212938",Brightness=0.4,Drag=7,LightInfluence=0,TimeScale=0.85,ZOffset=2,Orientation=1,FlipbookLayout=2,FlipbookMode=1,Lifetime={0.6,1},Speed={0.72,72},Rotation={-360,360},Size={0,0,0.2,3.892,0.3,4.434,0.5,5.052,0.7,5.354,0.8,5.441,1,5.572},Transparency={0,0,0.095,0.533,0.197,0.741,0.497,0.924,0.696,0.97,0.896,1,1,1},Color={0,0.357,0.357,0.357,1,0.357,0.357,0.357},SpreadAngle={0,360}},
+    {cnt=1,dl=0,Texture="rbxassetid://15415212938",Brightness=0.4,Drag=7,LightInfluence=0,TimeScale=0.85,ZOffset=2,Orientation=1,FlipbookLayout=2,FlipbookMode=1,Lifetime={0.6,1},Speed={0.72,72},Size={0,0,0.2,3.892,0.3,4.434,0.5,5.052,0.7,5.354,0.8,5.441,1,5.572},Transparency={0,0,0.095,0.533,0.197,0.741,0.497,0.924,0.696,0.97,0.896,1,1,1},Squash={0,0,1,1.787},Color={0,0.357,0.357,0.357,1,0.357,0.357,0.357},SpreadAngle={0,360}},
+    {cnt=1,dl=0,Texture="rbxassetid://8527116276",Brightness=15,Drag=7,LightInfluence=0.75,ZOffset=2,Orientation=1,FlipbookMode=1,Lifetime={0.6,1},Speed={0.72,72},FlipbookFramerate={0.7921,0.7921},Size={0,0,0.089,2.328,0.222,4.24,0.374,5.654,0.536,6.984,0.76,7.982,1,8.813},Transparency={0,0,0.198,0.688,0.3,0.802,0.499,0.919,0.696,0.955,0.798,0.972,1,1},Squash={0,0,1,1.787},Color={0,0.357,0.357,0.357,1,0.357,0.357,0.357},SpreadAngle={0,360}},
+    {cnt=1,dl=0,Texture="rbxassetid://8527116276",Brightness=15,Drag=7,LightInfluence=0.75,ZOffset=2,Orientation=1,FlipbookMode=1,Lifetime={0.6,1},Speed={0.72,72},Rotation={-360,360},FlipbookFramerate={0.7921,0.7921},Size={0,0,0.089,2.328,0.222,4.24,0.374,5.654,0.536,6.984,0.76,7.982,1,8.813},Transparency={0,0,0.198,0.688,0.3,0.802,0.499,0.919,0.696,0.955,0.798,0.972,1,1},Color={0,0.357,0.357,0.357,1,0.357,0.357,0.357},SpreadAngle={0,360}}}},
+  {cf={0,-3,-20.025,1,0,0,0,1,0,0,0,1},sz=nil,em={
+    {cnt=5,dl=0,Texture="rbxassetid://101845528452864",Brightness=15,Drag=1.6,LightInfluence=0,ZOffset=-0.001,FlipbookLayout=2,FlipbookMode=1,Lifetime={1.25,1.25},Speed={0.1,30},Rotation={-360,360},RotSpeed={-8,8},FlipbookFramerate={16,16},Size={0,5.67,0.098,9.241,0.233,12.085,0.455,14.399,0.634,15.304,0.817,15.749,1,15.876},Transparency={0,0,0.154,0.193,0.374,0.644,0.477,0.779,0.646,0.913,0.822,0.981,1,1},Color={0,0,0,0,1,0,0,0}},
+    {cnt=2,dl=0,Texture="rbxassetid://11446801985",Brightness=5,Drag=1.6,LightInfluence=0,FlipbookLayout=3,FlipbookMode=1,Lifetime={1.25,1.25},Speed={0.1,30},Rotation={-360,360},RotSpeed={-8,8},FlipbookFramerate={16,16},Size={0,4.536,0.154,6.73,0.374,11.844,0.477,13.37,0.646,14.895,0.822,15.66,1,15.876},Color={0,0,0,0,1,0,0,0}}}},
+  {cf={0,-3,-20,1,0,0,0,1,0,0,0,1},sz=nil,em={
+    {cnt=10,dl=0,Texture="rbxassetid://14052683457",Brightness=5,LightInfluence=0,Orientation=2,FlipbookLayout=1,FlipbookMode=1,Lifetime={0.0629,0.0629},Speed={226.917,226.917},FlipbookFramerate={1.5889,1.5889},Size={0,0,0.094,2.335,0.2,6.519,0.254,8.66,0.329,10.217,0.516,12.455,1,12.455},Squash={0,0.5,1,-0.75},Color={0,1,0.184,0.078,1,1,0.184,0.078},SpreadAngle={-360,360}},
+    {cnt=4,dl=0,Texture="rbxassetid://124535207786292",Brightness=8,LightEmission=1,LightInfluence=0,ZOffset=0.5,Orientation=3,Lifetime={0.0629,0.0629},Speed={0.0458,0.0458},FlipbookFramerate={1.5889,1.5889},Size={0,0,0.094,4.328,0.2,12.082,0.254,16.05,0.329,18.935,0.516,23.083,1,23.083},Color={0,1,0.184,0.078,1,1,0.184,0.078},SpreadAngle={-360,360}},
+    {cnt=2,dl=0,Texture="rbxassetid://8133065785",Brightness=0,LightInfluence=0,Orientation=3,Lifetime={0.0503,0.0629},Speed={0.0324,0.0324},FlipbookFramerate={1.5889,1.5889},Size={0,2.925,0.151,17.324,0.296,25.594,0.462,31.117,0.638,34.412,0.818,36.079,1,36.562},Transparency={0,0,1,1},Color={0,1,0.184,0.078,1,1,0.184,0.078},SpreadAngle={-360,360}},
+    {cnt=10,dl=0,Texture="rbxassetid://14052683457",LightInfluence=0,ZOffset=-0.5,Orientation=2,FlipbookLayout=1,FlipbookMode=1,Lifetime={0.0629,0.0629},Speed={226.917,226.917},FlipbookFramerate={1.5889,1.5889},Size={0,0,0.094,2.335,0.2,6.519,0.254,8.66,0.329,10.217,0.516,12.455,1,12.455},Squash={0,0.5,1,-0.75},Color={0,1,0.184,0.078,1,1,0.184,0.078},SpreadAngle={-360,360}},
+    {cnt=3,dl=0,Texture="rbxassetid://16892305780",Brightness=8,LightEmission=-1,LightInfluence=0,ZOffset=0.5,Orientation=3,Lifetime={0.0629,0.0629},Speed={0.0485,0.0485},FlipbookFramerate={1.5889,1.5889},Size={0,0,0.094,4.576,0.2,12.774,0.254,16.968,0.329,20.019,0.516,24.404,1,24.404},Squash={0,0.4,1,0.4},Color={0,1,0.184,0.078,1,1,0.184,0.078},SpreadAngle={-360,360}}}},
+  {cf={0,-3,-20,1,0,0,0,1,0,0,0,1},sz=nil,em={
+    {cnt=4,dl=0,Texture="rbxassetid://110703113355989",Brightness=25,LightInfluence=0,ZOffset=-1.2,Orientation=3,FlipbookLayout=2,FlipbookMode=1,Lifetime={0.25,0.25},Speed={10.0028,10.0028},Rotation={-360,360},RotSpeed={-10,10},FlipbookFramerate={16,16},Size={0,0,0.15,7.251,0.337,22.668,0.429,28.122,0.598,34.443,0.794,37.964,1,38.981},Color={0,1,0.184,0.078,1,1,0.184,0.078},SpreadAngle={360,-360}},
+    {cnt=4,dl=0,Texture="rbxassetid://110017652984281",Brightness=14,LightInfluence=0,ZOffset=-1,Orientation=3,FlipbookLayout=4,FlipbookMode=1,Lifetime={0.25,0.25},Speed={10.0028,10.0028},Rotation={-360,360},RotSpeed={-10,10},FlipbookFramerate={16,16},Size={0,0,0.15,4.143,0.337,12.953,0.429,16.07,0.598,19.682,0.794,21.694,1,22.275},Color={0,1,0.184,0.078,1,1,0.184,0.078},SpreadAngle={360,-360}},
+    {cnt=4,dl=0,Texture="rbxassetid://110017652984281",Brightness=11.5,LightInfluence=0,ZOffset=-1.2,Orientation=3,FlipbookLayout=4,FlipbookMode=1,Lifetime={0.25,0.25},Speed={10.0028,10.0028},Rotation={-360,360},RotSpeed={-10,10},FlipbookFramerate={16,16},Size={0,0,0.15,4.143,0.337,12.953,0.429,16.07,0.598,19.682,0.794,21.694,1,22.275},Transparency={0,0,0.764,0,0.858,0.669,1,1},Color={0,1,0.184,0.078,1,1,0.184,0.078},SpreadAngle={360,-360}},
+    {cnt=4,dl=0,Texture="rbxassetid://110017652984281",Brightness=11.5,LightInfluence=0,ZOffset=-1.2,Orientation=3,FlipbookLayout=4,FlipbookMode=1,Lifetime={0.15,0.15},Speed={10.0028,10.0028},Rotation={-360,360},RotSpeed={-10,10},FlipbookFramerate={16,16},Size={0,0,0.15,4.143,0.337,12.953,0.429,16.07,0.598,19.682,0.794,21.694,1,22.275},Transparency={0,0,0.764,0,0.858,0.669,1,1},Color={0,0.192,0.369,1,1,0.192,0.369,1},SpreadAngle={360,-360}}}},
+  {cf={0,-3,-20,1,0,0,0,1,0,0,0,1},sz=nil,em={
+    {cnt=2,dl=0,Texture="rbxassetid://111897694712403",Brightness=5,LightEmission=1,LightInfluence=0,ZOffset=0.1412,Orientation=1,FlipbookLayout=3,FlipbookMode=1,LockedToPart=true,Lifetime={0.0865,0.0865},Speed={0,0},Rotation={180,180},FlipbookFramerate={30,30},Size={0,23.4,1,0},Squash={0,-0.038,1,1.875},Color={0,1,0.184,0.078,1,1,0.184,0.078}},
+    {cnt=2,dl=0,Texture="rbxassetid://111897694712403",Brightness=15,LightInfluence=0,ZOffset=0.1412,Orientation=1,FlipbookLayout=3,FlipbookMode=1,LockedToPart=true,Lifetime={0.0865,0.0865},Speed={0.8287,0.8287},Rotation={180,180},FlipbookFramerate={30,30},Size={0,40.366,1,0},Squash={0,-0.038,1,1.875},Color={0,1,0.184,0.078,1,1,0.184,0.078}},
+    {cnt=2,dl=0,Texture="rbxassetid://111897694712403",Brightness=5,LightInfluence=0,ZOffset=0.1412,Orientation=1,FlipbookLayout=3,FlipbookMode=1,LockedToPart=true,Lifetime={0.0865,0.0865},Speed={0.4081,0.4081},Rotation={180,180},FlipbookFramerate={30,30},Size={0,19.881,1,0},Squash={0,-0.038,1,1.875},Color={0,1,0.184,0.078,1,1,0.184,0.078}},
+    {cnt=2,dl=0,Texture="rbxassetid://111897694712403",Brightness=15,LightEmission=1,LightInfluence=0,ZOffset=2,Orientation=1,FlipbookLayout=3,FlipbookMode=1,LockedToPart=true,Lifetime={0.0865,0.0865},Speed={0.5258,0.5258},Rotation={180,180},FlipbookFramerate={30,30},Size={0,25.615,1,0},Squash={0,-0.038,1,1.875},Color={0,1,0.184,0.078,1,1,0.184,0.078}}}},
+  {cf={0,-3,-20,1,0,0,0,1,0,0,0,1},sz=nil,em={
+    {cnt=5,dl=0,Texture="rbxassetid://16997139142",Brightness=10000,Drag=200,LightInfluence=0,ZOffset=0.4425,Orientation=2,EmissionDirection=4,FlipbookLayout=2,FlipbookMode=1,Lifetime={0.085,0.15},Speed={282.7662,355.9296},FlipbookFramerate={1.44,1.44},Size={0,0,0.147,9.165,1,12.361},Squash={0,-3.5,1,-3.5},Color={0,0,0,0,1,0,0,0}},
+    {cnt=5,dl=0,Texture="rbxassetid://15118104864",Brightness=15,Drag=2,LightInfluence=0,Orientation=2,EmissionDirection=4,FlipbookLayout=2,FlipbookMode=1,Lifetime={0.095,0.145},Speed={253.1432,506.2864},Size={0,0,0.1,5.788,1,22.238},Squash={0,-2,1,-2},Color={0,1,0.184,0.078,1,1,0.184,0.078},SpreadAngle={1,1}},
+    {cnt=1,dl=0,Texture="rbxassetid://13997926164",Brightness=25,LightInfluence=0,ZOffset=2.7893,Orientation=2,FlipbookLayout=2,FlipbookMode=1,Lifetime={0.08,0.11},Speed={1.3949,1.3949},Rotation={90,90},FlipbookFramerate={1.44,1.44},Size={0,0,0.175,13.818,1,15.545},Squash={0,1.5,1,1.5},Color={0,1,0.184,0.078,1,1,0.184,0.078}},
+    {cnt=1,dl=0,Texture="rbxassetid://16418218814",Brightness=15,LightEmission=1,LightInfluence=0,Orientation=3,Lifetime={0.04,0.04},Speed={0.0009,0.0009},Rotation={-180,180},Size={0,30.6,0.2,24.66,0.3,21.69,0.5,15.75,0.7,9.81,0.8,6.84,1,0.9},Color={0,1,0.184,0.078,1,1,0.184,0.078},SpreadAngle={360,-360}},
+    {cnt=5,dl=0,Texture="rbxassetid://13008240253",Brightness=15,LightEmission=1,LightInfluence=0,Orientation=3,Lifetime={0.04,0.04},Speed={0.0009,0.0009},Rotation={-180,180},Size={0,30.6,0.2,24.66,0.3,21.69,0.5,15.75,0.7,9.81,0.8,6.84,1,0.9},Color={0,1,0.184,0.078,1,1,0.184,0.078},SpreadAngle={360,-360}},
+    {cnt=5,dl=0,Texture="rbxassetid://13189667061",Drag=8,LightEmission=1,LightInfluence=0,FlipbookLayout=2,FlipbookMode=1,LockedToPart=true,Lifetime={0.3,0.5},Speed={45,90},FlipbookFramerate={15,15},Size={0,13.5,1,13.5},Transparency={0,1,0.112,0.85,1,1},Color={0,1,0.184,0.078,1,1,0.184,0.078},SpreadAngle={100,100}},
+    {cnt=10,dl=0,Texture="rbxassetid://15153511168",Brightness=100,LightInfluence=0,ZOffset=1.1,Orientation=3,Lifetime={0.09,0.09},Speed={0.0001,0.0001},Rotation={-360,360},Size={0,9.387,0.194,9.318,0.315,7.057,0.502,3.083,0.598,1.302,0.801,0.274,1,0},Squash={0,1,1,1},Color={0,1,0.184,0.078,1,1,0.184,0.078},SpreadAngle={200,200}},
+    {cnt=4,dl=0,Texture="rbxassetid://14367067724",Brightness=7.96,Drag=6,LightEmission=1,LightInfluence=0,ZOffset=3,Orientation=1,LockedToPart=true,Lifetime={0.055,0.125},Speed={0,0},Rotation={90,90},Size={0,0,0.288,3.934,0.496,9.467,0.69,4.611,1,0},Squash={0,-0.562,0.08,-2.1,0.27,-0.637,0.453,-2.062,0.599,-0.262,0.795,-2.438,1,-3},Color={0,1,1,1,1,1,1,1},SpreadAngle={360,360}}}}}
+
+-- =====================================================================================================
+-- GRAVITY PULL (E): a red gravity well drags every npc around you in, then slams them flat on the ground
+-- effects: Sol Badguy "Slam" emitters (recoloured red, scaled for the skeleton), sounds from the Sol + mech files
+-- =====================================================================================================
+FXS.PULL = { radius = 70, lift = 0.9, slamAt = 1.0, hold = 1.7, color = Color3.fromRGB(255, 40, 55) }
+FXS.SFXID = {   -- ids copied from the Sol Badguy file and the mech file's sound library
+	redLight = "118151923808388", blue = "411286671", slam = "110146716041793", solSlam = "82337225796108", rocks = "73595256824261",
+	click = "8388724806", burst = "89529539001765", sparks = "89864850840092", lock = "97775263336318", beeps = "95875243041940",
+	hit = "130667216707870", breathe = "82179939991290", solStart = "139481660862096",
+}
+
+function FXS.snd(key, vol, speed, parent)
+	if sfxMute then return end
+	local id = FXS.SFXID[key] or key
+	pcall(function()
+		local s = Instance.new("Sound")
+		s.SoundId = "rbxassetid://" .. id
+		s.Volume = vol or 1
+		s.PlaybackSpeed = speed or 1
+		s.RollOffMaxDistance = 300
+		s.Parent = parent or (rig and rig.parts.Root) or workspace
+		s:Play()
+		task.delay(8, function() pcall(function() s:Destroy() end) end)
+	end)
+end
+
+-- ===== Sol Badguy emitter loader (compact tables -> ParticleEmitters) =====
+FXS.SOLCONV = {
+	Size = "ns", Transparency = "ns", Squash = "ns", Color = "cs",
+	Lifetime = "nr", Speed = "nr", Rotation = "nr", RotSpeed = "nr", FlipbookFramerate = "nr",
+	SpreadAngle = "v2", Acceleration = "v3",
+	EmissionDirection = "NormalId", Orientation = "ParticleOrientation", Shape = "ParticleEmitterShape",
+	ShapeInOut = "ParticleEmitterShapeInOut", ShapeStyle = "ParticleEmitterShapeStyle",
+	FlipbookLayout = "ParticleFlipbookLayout", FlipbookMode = "ParticleFlipbookMode",
+}
+function FXS.solEnum(et, v)
+	for _, it in ipairs(et:GetEnumItems()) do if it.Value == v then return it end end
+end
+function FXS.solEmitter(parent, d, S, red)
+	local e = Instance.new("ParticleEmitter")
+	e.Enabled = false
+	e.Rate = 0
+	for k, v in pairs(d) do
+		if k ~= "cnt" and k ~= "dl" then
+			local conv = FXS.SOLCONV[k]
+			pcall(function()
+				if conv == nil then e[k] = v
+				elseif conv == "ns" then
+					local kp = {}
+					for i = 1, #v - 1, 2 do kp[#kp + 1] = NumberSequenceKeypoint.new(v[i], v[i + 1]) end
+					e[k] = NumberSequence.new(kp)
+				elseif conv == "cs" then
+					local kp = {}
+					for i = 1, #v - 3, 4 do kp[#kp + 1] = ColorSequenceKeypoint.new(v[i], Color3.new(v[i + 1], v[i + 2], v[i + 3])) end
+					e[k] = ColorSequence.new(kp)
+				elseif conv == "nr" then e[k] = NumberRange.new(v[1], v[2])
+				elseif conv == "v2" then e[k] = Vector2.new(v[1], v[2])
+				elseif conv == "v3" then e[k] = Vector3.new(v[1], v[2], v[3])
+				else
+					local it = FXS.solEnum(Enum[conv], v)
+					if it then e[k] = it end
+				end
+			end)
+		end
+	end
+	pcall(function()
+		e.Size = FXS.scaleSeq(e.Size, S * 0.9)
+		local sp = e.Speed
+		e.Speed = NumberRange.new(sp.Min * S * 0.8, sp.Max * S * 0.8)
+		e.Acceleration = e.Acceleration * S
+		if red then e.Color = FXS.tsbColor(e.Color, false) end
+	end)
+	e.Parent = parent
+	return e
+end
+function FXS.solPlay(list, base, S, red)
+	local Debris = game:GetService("Debris")
+	for _, a in ipairs(list) do
+		local p = Instance.new("Part")
+		p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = true, false, false, false, false
+		p.Transparency = 1
+		p.Size = a.sz and Vector3.new(a.sz[1], a.sz[2], a.sz[3]) or Vector3.new(0.2, 0.2, 0.2)
+		local c = a.cf
+		p.CFrame = base * CFrame.new(c[1] * S, c[2] * S, c[3] * S, c[4], c[5], c[6], c[7], c[8], c[9], c[10], c[11], c[12])
+		p.Parent = workspace
+		Debris:AddItem(p, 6)
+		for _, d in ipairs(a.em) do
+			local e = FXS.solEmitter(p, d, S, red)
+			task.delay(d.dl or 0, function()
+				if e.Parent then pcall(function() e:Emit(math.max(1, math.floor((d.cnt or 1) + 0.5))) end) end
+			end)
+		end
+	end
+end
+
+-- a neon ring on the ground that grows or shrinks
+function FXS.groundRing(pos, d0, d1, dur, col, thick)
+	local TS = game:GetService("TweenService")
+	local p = Instance.new("Part")
+	p.Shape = Enum.PartType.Cylinder
+	p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = true, false, false, false, false
+	p.Material = Enum.Material.Neon
+	p.Color = col
+	p.Transparency = 0.35
+	p.Size = Vector3.new(thick or 0.35, d0, d0)
+	p.CFrame = CFrame.new(pos) * CFrame.Angles(0, 0, math.pi / 2)
+	p.Parent = workspace
+	TS:Create(p, TweenInfo.new(dur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = Vector3.new(thick or 0.35, d1, d1), Transparency = 1 }):Play()
+	task.delay(dur + 0.1, function() pcall(function() p:Destroy() end) end)
+end
+
+-- freezes walking / jumping while a move plays; the returned function gives it back
+
+	function FXS.withCtx(ctx, fn)
+		local sr = rig
+		rig = { parts = ctx.parts, model = ctx.model }
+		local ok, err = pcall(fn)
+		rig = sr
+		return ok, err
+	end
+	function FXS.beamEffects(valid, ctx)
+		if not FXS.beamFx then FXS.beamFx = FXS.buildBeam() end
+		local function run(fn) if ctx then FXS.withCtx(ctx, fn) else fn() end end
+		for _, x in ipairs(FXS.SFX[FXS.BEAM_ID] or {}) do
+			task.delay(x.t or 0, function()
+				if alive and fxOn and valid() then run(function() if rig then pcall(FXS.playSfx, x, rig.parts.Root) end end) end
+			end)
+		end
+		for _, e in ipairs(FXS.beamFx) do
+			task.delay(e.t or 0, function()
+				if alive and fxOn and valid() then run(function() if rig then pcall(FXS.abFx, e) end end) end
+			end)
+		end
 	end
 
-	local FXF = {}
-	FXF.Aura = function(g, ev)
-		local torso = g.parts.Torso
-		local life = math.clamp(tonumber(ev.life) or 3, 0.5, 12)
-		local s = mk(Enum.PartType.Ball, Vector3.new(15, 15, 15), RED, 0.78, torso.CFrame, life)
-		s.Anchored = false
-		s.Massless = true
-		local w = Instance.new("Weld")
-		w.Part0, w.Part1 = torso, s
-		w.Parent = s
-		glow(s, RED, 45, 3, life)
-		pcall(function()
-			TweenService:Create(s, TweenInfo.new(0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Size = Vector3.new(19, 19, 19), Transparency = 0.88 }):Play()
-		end)
-	end
-	FXF.Shock = function(g, ev, pos)
-		ring(pos, 6, 95, 0.6, RED, 0.6)
-		ring(pos, 4, 60, 0.8, PINK, 0.3)
-	end
-	FXF.Slam = function(g, ev, pos)
-		ring(pos, 8, 150, 0.7, RED, 0.8)
-		ring(pos, 4, 100, 0.9, WHITE, 0.3)
-		glow(ball(pos + Vector3.new(0, 3, 0), 4, 30, 0.4, WHITE), RED, 50, 6, 0.5)
-	end
-	FXF.Flash = function(g, ev, pos)
-		glow(ball(pos, 4, 28, 0.35, WHITE), RED, 60, 8, 0.4)
-	end
-	FXF.Elec = function(g, ev, pos)
-		for i = 1, 5 do
-			local dir = Vector3.new(math.random() - 0.5, math.random() - 0.2, math.random() - 0.5)
-			dir = dir.Magnitude > 0.05 and dir.Unit or Vector3.new(0, 1, 0)
-			local cur = pos
-			for _ = 1, 4 do
-				local nxt = cur + (dir + Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 0.9).Unit * (3 + math.random() * 3)
-				local len = (nxt - cur).Magnitude
-				local seg = mk(Enum.PartType.Block, Vector3.new(0.35, 0.35, len), Color3.fromRGB(255, 120, 130):Lerp(WHITE, math.random()), 0, CFrame.lookAt(cur, nxt) * CFrame.new(0, 0, -len / 2), 0.5)
-				tween(seg, 0.35, { Transparency = 1 })
-				cur = nxt
+	local function decodeFx(o)
+		local v = {}
+		for k, x in pairs(o) do
+			if type(x) == "table" then
+				if x[1] == "v3" then v[k] = Vector3.new(x[2], x[3], x[4])
+				elseif x[1] == "cf" then v[k] = CFrame.new(unpack(x, 2, 13)) end
+			else
+				v[k] = x
 			end
 		end
-	end
-	FXF.Charge = function(g, ev, pos)
-		for _ = 1, 14 do
-			local dir = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5)
-			dir = dir.Magnitude > 0.05 and dir.Unit or Vector3.new(0, 1, 0)
-			local b = mk(Enum.PartType.Ball, Vector3.new(0.9, 0.9, 0.9), RED, 0.1, CFrame.new(pos + dir * (10 + math.random() * 6)), 1.2)
-			tween(b, 0.8 + math.random() * 0.2, { Position = pos, Transparency = 1, Size = Vector3.new(0.2, 0.2, 0.2) })
-		end
-	end
-	FXF.Wind = function(g, ev, pos) ring(pos, 4, 70, 0.9, WHITE, 0.15) end
-	FXF.WindBack = function(g, ev)
-		local torso = g.parts.Torso
-		for i = 1, 4 do
-			local b = mk(Enum.PartType.Block, Vector3.new(0.25, 0.25, 8), WHITE, 0.4, torso.CFrame * CFrame.new((i - 2.5) * 1.4, 2, 2.5 + 3), 0.6)
-			tween(b, 0.5, { Position = b.Position + torso.CFrame.LookVector * -14, Transparency = 1 })
-		end
-	end
-	FXF.OGround = function(g, ev, pos) ring(pos, 3, 45, 1.2, RED, 0.3) end
-	FXF.Orb = function(g, ev, pos) glow(ball(pos, 2, 14, 0.6, RED), RED, 30, 4, 0.6) end
-
-	local function beamFx(g, ev)
-		local root = g.parts.Root
-		if not root then return end
-		local look = root.CFrame.LookVector
-		local origin = root.Position + look * 5 + Vector3.new(0, 2, 0)
-		local len = 95
-		local center = origin + look * (len / 2)
-		local cf = CFrame.lookAt(center, center + look) * CFrame.Angles(0, math.pi / 2, 0)
-		local outer = mk(Enum.PartType.Cylinder, Vector3.new(len, 11, 11), RED, 0.35, cf, 1.5)
-		local inner = mk(Enum.PartType.Cylinder, Vector3.new(len, 4, 4), WHITE, 0.05, cf, 1.5)
-		glow(ball(origin, 6, 24, 0.4, WHITE), RED, 70, 8, 1)
-		task.delay(1.0, function()
-			tween(outer, 0.25, { Size = Vector3.new(len, 0.2, 0.2), Transparency = 1 })
-			tween(inner, 0.25, { Size = Vector3.new(len, 0.1, 0.1), Transparency = 1 })
-		end)
+		return v
 	end
 
-	local function pullFx(g, ev)
-		if not ev.p then return end
-		local pos = Vector3.new(ev.p[1], ev.p[2], ev.p[3])
-		snd(g, "rbxassetid://5801257793", 3, 1)
-		ring(pos + Vector3.new(0, 0.25, 0), 6, 150, 0.6, RED, 0.5)
-		ring(pos + Vector3.new(0, 0.25, 0), 4, 100, 0.8, PINK, 0.3)
-		glow(ball(pos + Vector3.new(0, 4, 0), 4, 40, 0.5, WHITE), RED, 60, 6, 0.6)
-	end
-
-	-- Sandevistan: red afterimages of the skeleton, turning blue and fading
+	-- Sandevistan: only the black group parts (like the Cyberskeleton script itself), updated only while it is on
 	local function sandStep(g, now)
 		local on = g.sandUntil and now < g.sandUntil
 		if on and now >= (g.nextAfter or 0) and #g.after < 6 then
@@ -1151,10 +5438,9 @@ end
 						if ch:IsA("Weld") or ch:IsA("Motor6D") or ch:IsA("WeldConstraint") then ch:Destroy() end
 					end
 					c.Anchored = true
-					c.Massless = true
 					c.CanCollide, c.CanQuery, c.CanTouch, c.CastShadow = false, false, false, false
 					c.Material = Enum.Material.Neon
-					c.Color = RED
+					c.Color = Color3.fromRGB(255, 40, 70)
 					c.Transparency = 0.35
 					c.CFrame = bp.CFrame
 					c.Parent = workspace
@@ -1172,56 +5458,41 @@ end
 			else
 				for _, c in ipairs(a.parts) do
 					c.Transparency = 0.35 + 0.65 * k
-					c.Color = RED:Lerp(Color3.fromRGB(50, 110, 255), math.min(1, k * 1.4))
+					c.Color = Color3.fromRGB(255, 40, 70):Lerp(Color3.fromRGB(50, 110, 255), math.min(1, k * 1.4))
 				end
 			end
 		end
 	end
 
-	-- host mode (the Cyberskeleton script itself loads this package for the ability visuals of OTHER Cyberskeleton players):
-	-- its own ghost tables are used, with a few fields added so the visuals above can work on them
-	local function getG(uid)
-		local g = E.host and E.host.getGhost(uid) or ghosts[uid]
-		if g and E.host then
-			g.parts = g.parts or (g.rig and g.rig.parts)
-			g.model = g.model or (g.rig and g.rig.model)
-			g.after = g.after or {}
-			g.bitParts = {}
-			for _, e in pairs(g.bitList or {}) do
-				if e.part then g.bitParts[#g.bitParts + 1] = e.part end
-			end
-		end
-		return g
-	end
-
 	local function onFx(ev)
-		local g = getG(ev.from)
+		local g = ghosts[ev.from]
 		if not g or not g.parts then return end
+		local k = ev.k
 		local ok, err = pcall(function()
-			local k = ev.k
-			if k == "fx" then
-				local f = FXF[ev.f]
-				if f then f(g, ev, fxPos(g, ev)) end
+			if k == "fx" and type(ev.v) == "table" then
+				local v = decodeFx(ev.v)
+				FXS.withCtx(g, function() if rig then pcall(spawnFx, v) end end)
 			elseif k == "sfx" then
-				snd(g, ev.id, ev.vol, ev.sp)
+				if type(ev.id) == "string" then pcall(FXS.playSfx, { id = ev.id, vol = ev.vol, speed = ev.sp }, g.parts.Root) end
 			elseif k == "beam" then
-				local mine = g
-				task.delay(2.08, function()
-					if getG(ev.from) == mine then pcall(beamFx, mine, ev) end
-				end)
-			elseif k == "pull" then
-				pullFx(g, ev)
+				FXS.beamEffects(function() return ghosts[ev.from] == g end, g)
+			elseif k == "pull" and ev.p then
+				local pos = Vector3.new(ev.p[1], ev.p[2], ev.p[3])
+				local snd = Instance.new("Part")
+				snd.Anchored, snd.CanCollide, snd.CanQuery, snd.CanTouch, snd.Transparency, snd.Size = true, false, false, false, 1, Vector3.new(0.2, 0.2, 0.2)
+				snd.Position = pos
+				snd.Parent = workspace
+				E.Debris:AddItem(snd, 8)
+				FXS.snd("slam", 3, 1, snd)
+				FXS.snd("rocks", 2, 1, snd)
+				FXS.groundRing(pos + Vector3.new(0, 0.25, 0), 6, 150, 0.6, FXS.PULL.color, 0.5)
+				FXS.groundRing(pos + Vector3.new(0, 0.25, 0), 4, 100, 0.8, Color3.fromRGB(255, 120, 130), 0.3)
+				pcall(function() FXS.solPlay(FXS.solSlam, CFrame.new(pos + Vector3.new(0, 3 * FXS.ABS, 0)) * CFrame.new(0, 0, 20 * FXS.ABS), FXS.ABS, true) end)
 			elseif k == "sand" then
 				g.sandUntil = os.clock() + math.clamp(tonumber(ev.d) or 7, 1, 15)
 			end
 		end)
-		if not ok then warn("[Moveset_Cyber] fx: " .. tostring(err)) end
-	end
-
-	if E.host then
-		E.host.onFx = onFx
-		E.host.step = function(g, now) pcall(sandStep, g, now) end
-		return
+		if not ok then warn("[Moveset_Cyber] fx " .. tostring(k) .. ": " .. tostring(err)) end
 	end
 
 	local conn = RunService.Heartbeat:Connect(function(dt)
@@ -1239,10 +5510,12 @@ end
 	local genv = (getgenv and getgenv()) or _G
 	if genv.CyberViewerStop then pcall(genv.CyberViewerStop) end
 	genv.CyberViewerStop = function()
+		alive = false
 		pcall(function() conn:Disconnect() end)
 		for uid in pairs(ghosts) do destroyGhost(uid) end
 	end
 
-	-- knockback arrives as normal JJS "hit" events (no damage); cs_fx carries the ability visuals (beam, pull, aura, shocks, sounds, Sandevistan)
+	-- knockback arrives as normal JJS "hit" events (no damage); cs_st = the skeleton + its animations, cs_fx = the exact ability effects
 	E.reg.add({ prefix = "Cyber", events = { cs_st = onState, cs_fx = onFx } })
+	print("[Moveset_Cyber] viewer ready")
 end

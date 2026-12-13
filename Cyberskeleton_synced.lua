@@ -5074,7 +5074,7 @@ local function buildRig(root)
 	end
 	local rootPart = newPart("Root", Vector3.new(5, 5, 2.5) * S)
 	for _, d in ipairs(RIG_PARTS) do newPart(d[1], d[2] * S) end
-	rootPart.CFrame = root.CFrame * CFrame.new(0, RAISE, 0) * CFrame.new(skel.pos)
+	rootPart.CFrame = root.CFrame * CFrame.new(0, RAISE - FXS.hipDeltaFor(root), 0) * CFrame.new(skel.pos)
 	for _, j in ipairs(JOINTS) do
 		local p0, p1 = parts[j.p0], parts[j.p1]
 		local c0, c1 = sc(j.C0), sc(j.C1)
@@ -5093,7 +5093,7 @@ local function buildRig(root)
 	w.Name = "RigWeld"
 	w.Part0 = root
 	w.Part1 = rootPart
-	w.C0 = CFrame.new(0, RAISE, 0) * CFrame.new(skel.pos) * CFrame.Angles(math.rad(skel.rot.X), math.rad(skel.rot.Y), math.rad(skel.rot.Z))
+	w.C0 = CFrame.new(0, RAISE - FXS.hipDeltaFor(root), 0) * CFrame.new(skel.pos) * CFrame.Angles(math.rad(skel.rot.X), math.rad(skel.rot.Y), math.rad(skel.rot.Z))
 	w.Parent = rootPart
 	model.PrimaryPart = rootPart
 	model.Parent = workspace
@@ -5193,6 +5193,20 @@ end
 
 local function mountMe(c, root)
 	if not meOn then return end
+	if FXS.isR15 then
+		-- R15: nothing is ripped off, the whole body is hidden while the skeleton is on and comes back after
+		local hid = {}
+		for _, d in ipairs(c:GetDescendants()) do
+			if (d:IsA("BasePart") or d:IsA("Decal") or d:IsA("Texture")) and d.Transparency < 1 and not (rig and d:IsDescendantOf(rig.model)) then
+				hid[#hid + 1] = { d, d.Transparency }
+				pcall(function() d.Transparency = 1 end)
+			end
+		end
+		meUndo = function()
+			for _, h in ipairs(hid) do pcall(function() h[1].Transparency = h[2] end) end
+		end
+		return
+	end
 	local torso, head = c:FindFirstChild("Torso"), c:FindFirstChild("Head")
 	local rj = root:FindFirstChild("RootJoint")
 	local rt = rig and rig.parts.Torso
@@ -5234,8 +5248,18 @@ function FXS.rigSolid(on)
 	for _, p in pairs(rig.parts) do pcall(function() p.CanCollide = on end) end
 end
 
+-- R15: the root sits at HipHeight + half its height above the feet (R6 = 3 studs), so the skeleton is moved by the difference
+function FXS.hipDeltaFor(root)
+	local ok, d = pcall(function()
+		local h = root.Parent and root.Parent:FindFirstChildOfClass("Humanoid")
+		if h and h.RigType == Enum.HumanoidRigType.R15 then return h.HipHeight + root.Size.Y / 2 - 3 end
+		return 0
+	end)
+	return ok and d or 0
+end
+
 function FXS.rigWeldCF()
-	return CFrame.new(0, RAISE, 0) * CFrame.new(skel.pos) * CFrame.Angles(math.rad(skel.rot.X), math.rad(skel.rot.Y), math.rad(skel.rot.Z))
+	return CFrame.new(0, RAISE - (FXS.curHip or 0), 0) * CFrame.new(skel.pos) * CFrame.Angles(math.rad(skel.rot.X), math.rad(skel.rot.Y), math.rad(skel.rot.Z))
 end
 
 function FXS.weldRig(root)
@@ -5965,6 +5989,12 @@ local function detach()
 		pcall(function() h[1][h[2]] = h[3] end)
 	end
 	hidden = {}
+	pcall(function()
+		if hum then
+			hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
+			hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
+		end
+	end)
 	jointsOf, pose = {}, {}
 	char, hum, hrp = nil, nil, nil
 	action = nil
@@ -5979,14 +6009,20 @@ local function attach(c)
 	local h = c:WaitForChild("Humanoid", 10)
 	local root = c:WaitForChild("HumanoidRootPart", 10)
 	if not h or not root or mine ~= token or not alive then return end
-	if h.RigType ~= Enum.HumanoidRigType.R6 then
-		lastErr = "this needs an R6 character"
-		return
-	end
-	for _, n in ipairs({ "Head", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg" }) do
+	local r15 = h.RigType == Enum.HumanoidRigType.R15
+	FXS.isR15 = r15
+	local need = r15 and { "Head", "UpperTorso", "LowerTorso", "LeftUpperArm", "RightUpperArm", "LeftUpperLeg", "RightUpperLeg" }
+		or { "Head", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg" }
+	for _, n in ipairs(need) do
 		if not c:WaitForChild(n, 10) then return end
 	end
 	if mine ~= token or not alive then return end
+	FXS.curHip = FXS.hipDeltaFor(root)
+	-- the skeleton is only knocked back, never ragdolled
+	pcall(function()
+		h:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+		h:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+	end)
 	char, hum, hrp = c, h, root
 	buildBody(c, root)
 end
@@ -5997,6 +6033,7 @@ local function step(dt)
 	dt = math.min(dt, 0.1)
 
 	if hum.Health <= 0 then return end
+	if stage == "merged" and hum.PlatformStand then pcall(function() hum.PlatformStand = false end) end   -- never ragdolled, only knocked back
 	updateTransformBtn()
 	local worldMode = (stage == "falling" or stage == "world" or stage == "jumping")
 
@@ -18473,26 +18510,6 @@ function FXS.getHit(kind, idx, push, time)
 			pcall(function() hrp.AssemblyLinearVelocity = Vector3.new(push.X * 4, -110, push.Z * 4) end)
 		end)
 	end
-	if big then
-		-- safe knockdown: platform stand, then get back up facing the same way
-		local lk = hrp.CFrame.LookVector
-		local heading = Vector3.new(lk.X, 0, lk.Z)
-		heading = heading.Magnitude > 0.05 and heading.Unit or Vector3.new(0, 0, -1)
-		task.delay(0.2, function()
-			if not (hrp and hrp.Parent and hum) then return end
-			pcall(function() hum.PlatformStand = true end)
-			task.delay(time or N.knockTime, function()
-				pcall(function()
-					if not (hrp and hrp.Parent and hum) then return end
-					local pos = hrp.Position + Vector3.new(0, 2.5, 0)
-					hrp.AssemblyAngularVelocity = Vector3.zero
-					hrp.CFrame = CFrame.lookAt(pos, pos + heading)
-					hum.PlatformStand = false
-					hum:ChangeState(Enum.HumanoidStateType.GettingUp)
-				end)
-			end)
-		end)
-	end
 end
 
 -- ===== sending hits: JJS "hit" events, aimed at one player each (p is moved onto the victim so range never blocks it) =====
@@ -18569,33 +18586,56 @@ function FXS.beamEffects(valid, ctx)
 	end
 end
 
--- v3: knockback for EMP / anti gravity landing (players take knockback + effects only, never damage) and ability visuals mirrored to the others
+-- v3: knockback for EMP / anti gravity landing (players take knockback + effects only, never damage); ability visuals are mirrored to the others
 function FXS.netBlast(radius)
 	if not FXS.netRunning then return end
 	for _, v in ipairs(FXS.netVictims(radius, nil)) do FXS.netHit("BlackFlash", nil, v) end
 end
 
-FXS.MIRROR_FX = { Aura = true, Shock = true, Slam = true, Flash = true, Elec = true, Charge = true, Wind = true, WindBack = true, OGround = true, Orb = true }
+-- every effect the skeleton spawns is sent with its exact arguments, the others replay it with the SAME engine
+function FXS.encodeFx(v)
+	local o = {}
+	for k, x in pairs(v) do
+		local tx = typeof(x)
+		if tx == "number" or tx == "string" or tx == "boolean" then o[k] = x
+		elseif tx == "Vector3" then o[k] = { "v3", x.X, x.Y, x.Z }
+		elseif tx == "CFrame" then o[k] = { "cf", x:GetComponents() }
+		end
+	end
+	return o
+end
+function FXS.decodeFx(o)
+	local v = {}
+	for k, x in pairs(o) do
+		if type(x) == "table" then
+			if x[1] == "v3" then v[k] = Vector3.new(x[2], x[3], x[4])
+			elseif x[1] == "cf" then v[k] = CFrame.new(unpack(x, 2, 13)) end
+		else
+			v[k] = x
+		end
+	end
+	return v
+end
 do
-	local last = {}
+	local lastFx, lastSfx, budget, budgetT = {}, {}, 0, 0
 	local baseSpawn = spawnFx
 	spawnFx = function(v)
-		if FXS.netRunning and not FXS.inGhost and type(v) == "table" and FXS.MIRROR_FX[v.fx] then
+		if FXS.netRunning and not FXS.inGhost and type(v) == "table" and type(v.fx) == "string" and rig then
 			local now = os.clock()
-			if now - (last[v.fx] or 0) > 0.2 then
-				last[v.fx] = now
-				local o = v.off
-				FXS.netPost({ t = "cs_fx", k = "fx", f = v.fx, l = v.limb, o = o and { o.X, o.Y, o.Z } or nil, g = v.ground and 1 or 0, life = v.life })
+			if now - budgetT > 1 then budgetT, budget = now, 0 end
+			if budget < 14 and now - (lastFx[v.fx] or 0) > 0.08 then
+				lastFx[v.fx] = now
+				budget = budget + 1
+				FXS.netPost({ t = "cs_fx", k = "fx", v = FXS.encodeFx(v) })
 			end
 		end
 		return baseSpawn(v)
 	end
 	local baseSfx = FXS.playSfx
-	local lastSfx = {}
 	FXS.playSfx = function(x, parent)
 		if FXS.netRunning and not FXS.inGhost and rig and parent == rig.parts.Root and type(x) == "table" and type(x.id) == "string" then
 			local now = os.clock()
-			if now - (lastSfx[x.id] or 0) > 0.2 then
+			if now - (lastSfx[x.id] or 0) > 0.15 then
 				lastSfx[x.id] = now
 				FXS.netPost({ t = "cs_fx", k = "sfx", id = x.id, vol = x.vol, sp = x.speed })
 			end
@@ -18604,10 +18644,60 @@ do
 	end
 end
 
+-- Sandevistan afterimages of another player's skeleton: only the black group parts (like your own), updated only while it is on
+function FXS.ghostSand(g, now)
+	g.after = g.after or {}
+	local on = g.sandUntil and now < g.sandUntil
+	if on and now >= (g.nextAfter or 0) and #g.after < 6 then
+		g.nextAfter = now + 0.1
+		local pack = {}
+		for _, gp in ipairs(GROUPS) do
+			local e = g.bitList[gp.idx]
+			if e and e.part and e.part.Parent then
+				local cl = e.part:Clone()
+				for _, ch in ipairs(cl:GetChildren()) do
+					if ch:IsA("Weld") or ch:IsA("Motor6D") or ch:IsA("WeldConstraint") then ch:Destroy() end
+				end
+				cl.Anchored, cl.CanCollide, cl.CanQuery, cl.CanTouch, cl.CastShadow = true, false, false, false, false
+				cl.Material = Enum.Material.Neon
+				cl.Color = Color3.fromRGB(255, 40, 70)
+				cl.Transparency = 0.35
+				cl.CFrame = e.part.CFrame
+				cl.Parent = workspace
+				pack[#pack + 1] = cl
+			end
+		end
+		g.after[#g.after + 1] = { parts = pack, born = now }
+	end
+	for i = #g.after, 1, -1 do
+		local a = g.after[i]
+		local k = (now - a.born) / 0.6
+		if k >= 1 then
+			for _, cl in ipairs(a.parts) do pcall(function() cl:Destroy() end) end
+			table.remove(g.after, i)
+		else
+			for _, cl in ipairs(a.parts) do
+				cl.Transparency = 0.35 + 0.65 * k
+				cl.Color = Color3.fromRGB(255, 40, 70):Lerp(Color3.fromRGB(50, 110, 255), math.min(1, k * 1.4))
+			end
+		end
+	end
+end
+
 local function remoteFx(ev)
 	local g = FXS.ghosts[ev.from]
 	if not g or not fxOn then return end
-	if (ev.k == "fx" or ev.k == "sfx" or ev.k == "sand") and FXS.host and FXS.host.onFx then FXS.host.onFx(ev) return end
+	if ev.k == "fx" and type(ev.v) == "table" then
+		local v = FXS.decodeFx(ev.v)
+		FXS.withCtx(g, function() if rig then pcall(spawnFx, v) end end)
+		return
+	elseif ev.k == "sfx" then
+		FXS.withCtx(g, function() if rig and type(ev.id) == "string" then pcall(FXS.playSfx, { id = ev.id, vol = ev.vol, speed = ev.sp }, rig.parts.Root) end end)
+		return
+	elseif ev.k == "sand" then
+		g.sandUntil = os.clock() + math.clamp(tonumber(ev.d) or 7, 1, 15)
+		return
+	end
 	if ev.k == "beam" then
 		FXS.beamEffects(function() return FXS.ghosts[ev.from] == g end, g)
 	elseif ev.k == "pull" and ev.p then
@@ -18638,17 +18728,6 @@ end
 function FXS.netStart()
 	local N = FXS.NET
 	if not N.on or FXS.netRunning then return end
-	-- ability visuals of the OTHER Cyberskeleton players (aura, shocks, sounds, Sandevistan) come from the shared package
-	if not FXS.host then
-		FXS.host = { getGhost = function(uid) return FXS.ghosts[uid] end }
-		task.spawn(function()
-			local okP, fnP = pcall(function() return loadstring(game:HttpGet("https://raw.githubusercontent.com/GGSOZI/sync-combat-by-DuaKNo/main/Moveset_Cyber.lua"))() end)
-			if okP and type(fnP) == "function" then
-				local okR, errR = pcall(fnP, { host = FXS.host, Players = Players, RunService = RunService, lp = lp, Debris = game:GetService("Debris"), plrChar = function() end, state = {} })
-				if not okR then lastErr = "cyber fx package: " .. tostring(errR) end
-			end
-		end)
-	end
 	local httpReq = (syn and syn.request) or (http and http.request) or http_request or request
 	if not httpReq then lastErr = "multiplayer: this executor has no request function" return end
 	local HttpService = game:GetService("HttpService")
@@ -18861,7 +18940,7 @@ function FXS.netStart()
 				FXS.destroyGhost(uid)
 			else
 				local ok, err = FXS.withCtx(g, function() FXS.ghostPose(g, dt) end)
-				if FXS.host and FXS.host.step then FXS.host.step(g, os.clock()) end
+				pcall(FXS.ghostSand, g, os.clock())
 				if not ok then lastErr = "ghost: " .. tostring(err) end
 			end
 		end
