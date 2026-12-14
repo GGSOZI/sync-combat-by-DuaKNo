@@ -25822,8 +25822,9 @@ local gojo = { tools = {}, on = false }
 		Keys = { RapidPunches = Enum.KeyCode.Z, TwoFoldKick = Enum.KeyCode.C, ReversalRed = Enum.KeyCode.V, LapseBlue = Enum.KeyCode.B,
 			BlueMax = Enum.KeyCode.Z, RedMax = Enum.KeyCode.C, HollowPurple = Enum.KeyCode.V },
 		UltGain = { RapidPunches = 12, TwoFoldKick = 10, ReversalRed = 14, LapseBlue = 14 }, -- fallback (not used by the moves below)
-		UltGainHit = { RapidPunches = 1, TwoFoldKick = 5 }, -- bar % PER HIT / per kick
-		UltGainRange = { ReversalRed = { 5, 10 }, LapseBlue = { 5, 10 } }, -- bar % per landing: random between the two numbers
+		UltGainHit = { RapidPunches = { 1.2, 1.6 } }, -- bar % PER HIT (same as Yuji's Cursed Strikes): random between the two
+		UltGainRange = { ReversalRed = { 10, 10 } }, -- Reversal Red = Black Flash: 10 once, when the blast lands
+		UltGainTotal = { TwoFoldKick = 5, LapseBlue = 3 }, -- Two-Fold Kick = Crushing Blow 5, Lapse Blue = Manji Kick 3 (split over its hits)
 		DummyHealth = 100000,
 		Net = { StunTime = 1.5 }, -- online runs on the PvP system (CONFIG.PvpUrl / PvpRoom)
 		Ult = {
@@ -26334,12 +26335,12 @@ local gojo = { tools = {}, on = false }
 			elseif e.mode == "dmg" then
 				if real and not Players:GetPlayerFromCharacter(model) then state.hurtNpc(model, nh, mroot, e.arg or 0) end
 				if state.ultGain and dmgCount > 0 then
-					local per, rng = GCFG.UltGainHit[key], GCFG.UltGainRange[key]
+					local per, tot = GCFG.UltGainHit[key], GCFG.UltGainTotal[key]
 					if per then
-						state.ultGain(per)
-					elseif rng then
-						state.ultGain((rng[1] + math.random() * (rng[2] - rng[1])) / dmgCount)
-					else
+						state.ultGain(per[1] + math.random() * (per[2] - per[1]))
+					elseif tot then
+						state.ultGain(tot / dmgCount)
+					elseif not GCFG.UltGainRange[key] then
 						state.ultGain((GCFG.UltGain[key] or 5) / dmgCount)
 					end
 				end
@@ -26427,7 +26428,7 @@ local gojo = { tools = {}, on = false }
 		local anim = ANIMS[animName]
 		if not anim then return end
 
-		def.lockedUntil = now + (GCFG.Cooldown[key] or 5)
+		def.lockedUntil = now + (GCFG.Cooldown[key] or 7.5)
 		overlay.blocking = false
 		boostFor(6)
 		stopVault()
@@ -27509,13 +27510,13 @@ local gojo = { tools = {}, on = false }
 
 	-- ---------- receive: the animation + recorded effects already arrive through the normal anim sync ----------
 	local ZONES = { -- normal moves: who gets stunned (a line in front of the caster)
-		BlueMax = { delay = 0.5, len = 45, rad = 14, kb = 0.3, hit = 1, pull = true, pullDist = 8 },
+		BlueMax = { delay = 0.5, len = 45, rad = 14, kb = 0.1, hit = 1, pull = true, pullDist = 8 },
 		RedMax = { delay = 0.95, len = 160, rad = 8, kb = 3.5, hit = 4 }, -- the beam is shot ~0.9s into the move
-		HollowPurple = { delay = 2.69, speed = 190, startDist = 25, len = 380, rad = 9, kb = 4.5, hit = 4 }, -- the orb is launched 2.69s in, from 25 studs ahead
+		HollowPurple = { delay = 2.69, speed = 190, startDist = 25, len = 380, rad = 9, kb = 9, hit = 4 }, -- the orb is launched 2.69s in, from 25 studs ahead
 		RapidPunches = { delay = 0.5, len = 22, rad = 7, kb = 0.6, hit = 2 },
 		TwoFoldKick = { delay = 0.35, len = 9, rad = 6, kb = 1.1, hit = 3 },
 		ReversalRed = { delay = 0.9, len = 40, rad = 13, kb = 2.2, hit = 4 },
-		LapseBlue = { delay = 0.7, len = 14, rad = 10, kb = 0.3, hit = 1, pull = true, pullDist = 6 },
+		LapseBlue = { delay = 0.7, len = 14, rad = 10, kb = 0.1, hit = 1, pull = true, pullDist = 6 },
 	}
 	local function remoteScripted(key, def, char, root, ev)
 		local anim = ANIMS[def.anim]
@@ -29032,7 +29033,7 @@ end
 
 	-- TODA anim de acao e mandada pros outros (so as de quem apanha / andar nao)
 	local ANIM_SKIP = {
-		NpcHit1 = true, NpcHit2 = true, NpcHit3 = true, NpcHit4 = true, NpcRush = true,
+		NpcHit1 = true, NpcHit2 = true, NpcHit3 = true, NpcHit4 = true, NpcRush = true, YujiNpcRush = true,
 	}
 
 	local bodyPart = bodyOf
@@ -29524,6 +29525,94 @@ end
 		end)
 	end
 
+	-- Rush de outro jogador (Yuji): fico seguro na frente dele durante o chute, a corrida, o chute pra cima e a descida
+	local RT = { Kick = 1.10, RunStart = 1.51, RunEnd = 2.00, UpStart = 2.01, UpEnd = 2.55, FlyStart = 2.56, FlyEnd = 3.00, Slam = 3.01, SlamEnd = 3.90 }
+	local function easeOutQ(x) x = math.clamp(x, 0, 1) return 1 - (1 - x) * (1 - x) end
+	local function easeInQ(x) x = math.clamp(x, 0, 1) return x * x end
+	local function rushOff(S, dir, rd, t)
+		local UH = CONFIG.RushUpHeight or 48
+		local A1 = S + dir * rd
+		local off = 0
+		if t >= RT.UpStart then off = UH * easeOutQ((t - RT.UpStart) / (RT.UpEnd - RT.UpStart)) end
+		if t >= RT.FlyStart then off = UH * (1 - easeOutQ((t - RT.FlyStart) / (RT.FlyEnd - RT.FlyStart))) end
+		if t >= RT.Slam then off = 0 end
+		return off
+	end
+	local function onRush(ev)
+		local _, ach, aroot = plrChar(ev.from)
+		local char = lp.Character
+		local root = bodyPart(char)
+		local hum = char and (char:FindFirstChildOfClass("Humanoid") or state.stubHum(char))
+		if not aroot or not root or not hum or hum.Health <= 0 or isDown(char) then return end
+		local P = ev.P
+		if type(P) ~= "table" or not P.S or not P.d then return end
+		local S = Vector3.new(P.S[1], P.S[2], P.S[3])
+		local dir = Vector3.new(P.d[1], 0, P.d[3])
+		if dir.Magnitude < 0.01 then return end
+		dir = dir.Unit
+		local rd = P.rd or CONFIG.RushRunDist or 25
+		cancelAll()
+		crushedBy[ev.from] = os.clock()
+		local restore = selfRagdoll(char, hum, root, Vector3.zero, false, true, true)
+		if not restore then return end
+		local c0 = os.clock() - ((P.tp or 0.5) + (ev.age or 0) / 1000)
+		local saved = state.ncHold(char)
+		local stepConn = RunService.Stepped:Connect(function()
+			for p in pairs(saved) do
+				if p.Parent then p.CanCollide = false end
+			end
+		end)
+		local flags, conn = {}, nil
+		local function hitAnim()
+			if not play("YujiNpcRush", function() refreshAir() end, "action") then playNpcAnim(char, "YujiNpcRush") end
+		end
+		local function hitFx()
+			local a = ANIMS.YujiRush
+			if a and a.hitFx and CONFIG.Effects ~= false and root.Parent then pcall(spawnFx, a.hitFx, char, root) end
+		end
+		local function once(key, cond, fn)
+			if cond and not flags[key] then flags[key] = true fn() end
+		end
+		local function finish()
+			if conn then conn:Disconnect() conn = nil end
+			if stepConn then stepConn:Disconnect() stepConn = nil end
+			state.ncRelease(saved)
+			restore(aroot.Position - root.Position, 0.3)
+		end
+		conn = RunService.Heartbeat:Connect(function()
+			local t = os.clock() - c0
+			if not aroot.Parent or not root.Parent or hum.Health <= 0 or t >= RT.SlamEnd + 0.5 then
+				finish()
+				return
+			end
+			if t < RT.Kick then return end
+			local off = rushOff(S, dir, rd, t)
+			if not flags.impact then
+				holdFront(char, aroot, root, CFrame.new(0, off, -(CONFIG.RushHold or 3.2)) * CFrame.Angles(0, math.pi, 0), 0.75)
+			end
+			once("kick", t >= RT.Kick, function() hitAnim() hitFx() state.shake(0.9, 0.2) end)
+			once("up", t >= RT.UpStart, function() hitAnim() hitFx() state.shake(0.8, 0.25) end)
+			once("slam", t >= RT.Slam, function() hitAnim() hitFx() end)
+			once("impact", t >= RT.Slam + (CONFIG.RushSlamTime or 0.45), function()
+				flags.impact = true
+				local params = RaycastParams.new()
+				params.FilterType = Enum.RaycastFilterType.Exclude
+				params.FilterDescendantsInstances = { char, ach }
+				local r = workspace:Raycast(root.Position + Vector3.new(0, 2, 0), Vector3.new(0, -12, 0), params)
+				if r then
+					groundBurst(r, 1.3)
+					pcall(breakGround, r, 1.3)
+				end
+				state.shake(2.2, 0.5)
+				local a = ANIMS.YujiRush
+				if CONFIG.Effects ~= false and a then
+					for _, e in ipairs(a.impactFx or {}) do pcall(spawnFx, e, ach, aroot) end
+				end
+				finish()
+			end)
+		end)
+	end
+
 	-- Open(fuga) de outro jogador: meu corpo fica preto, a camera treme e eu subo com o feixe
 	local function onFuga(ev)
 		local char = lp.Character
@@ -29602,7 +29691,7 @@ local PG = { grab = nil }
 				while os.clock() - t0 < 0.7 and root.Parent do
 					local d = pp - root.Position
 					if d.Magnitude < 3 then break end
-					pcall(function() root.AssemblyLinearVelocity = d.Unit * math.min(95, 20 + d.Magnitude * 6) end)
+					pcall(function() root.AssemblyLinearVelocity = d.Unit * math.min(48, 12 + d.Magnitude * 3.5) end)
 					RunService.Heartbeat:Wait()
 				end
 			end)
@@ -29906,7 +29995,8 @@ local PG = { grab = nil }
 		if okM and type(modFn) == "function" then
 			local okI, errI = pcall(modFn, { CONFIG = CONFIG, state = state, PVP = PVP, lp = lp, Players = Players, RunService = RunService, Debris = Debris,
 				SoundService = SoundService, plrChar = plrChar, bodyPart = bodyPart, post = post, peerNear = peerNear, spawnFx = spawnFx,
-				ANIMS = ANIMS, kickCamera = kickCamera, groundBurst = groundBurst, isGojo = true })
+				ANIMS = ANIMS, kickCamera = kickCamera, groundBurst = groundBurst, isGojo = true,
+				bodyOf = bodyOf, playSoundAt = playSoundAt, sampleAnim = sampleAnim, npcHums = npcHums, playNpcAnim = playNpcAnim })
 			if not okI then warn("[Moveset_Visuals] " .. tostring(errI)) end
 		else
 			warn("[Moveset_Visuals] could not load the shared module: other movesets' effects will not show")
@@ -29937,13 +30027,13 @@ local PG = { grab = nil }
 		elseif ev.t == "crush" then state.hurtUntil = os.clock() + 3 onCrush(ev)
 		elseif ev.t == "cursed" then state.hurtUntil = os.clock() + (ev.dur or 3) onCursed(ev)
 		elseif ev.t == "fuga" then state.hurtUntil = os.clock() + 2 onFuga(ev)
-		elseif ev.t == "rush" or ev.t == "manji" then PG.knockFrom(ev.from, 1.3) -- Yuji ability without a port: knockback
+		elseif ev.t == "rush" then state.hurtUntil = os.clock() + 1.5 onRush(ev)
+		elseif ev.t == "manji" then PG.knockFrom(ev.from, 1.3) -- Yuji ability without a port: knockback
 		elseif ev.t == "pgrab" then PG.onGrab(ev)
 		elseif ev.t == "pgrabend" then PG.onEnd(ev)
 		elseif ev.t == "panim" then PG.onAnim(ev)
-		elseif ev.t == "domain" then -- Yuji's domain: replay it (dome for everybody, black world only inside) + stun if I am inside
+		elseif ev.t == "domain" then -- Yuji's domain: exact replay, never cancels my moves
 			if PVP.onDomain then pcall(PVP.onDomain, ev) end
-			if type(ev.p) == "table" and state.gojoNet then state.gojoNet.stunNear(Vector3.new(ev.p[1], ev.p[2], ev.p[3]), CONFIG.DomainRadius or 40) end
 		elseif ev.t == "aura" then state.net.aura(ev)
 		elseif ev.t == "fugafx" then state.net.fugafx(ev)
 		elseif ev.t == "animstop" then state.net.animstop(ev)

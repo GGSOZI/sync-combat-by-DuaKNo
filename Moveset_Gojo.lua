@@ -10657,9 +10657,9 @@ ANIMS.GojoUlt = {
 		RapidPunches = { delay = 0.5, len = 22, rad = 7, kb = 0.6, hit = 2 },
 		TwoFoldKick = { delay = 0.35, len = 9, rad = 6, kb = 1.1, hit = 3 },
 		ReversalRed = { delay = 0.9, len = 40, rad = 13, kb = 2.2, hit = 4 },
-		LapseBlue = { delay = 0.7, len = 14, rad = 10, kb = 0.3, hit = 1, pull = true, pullDist = 6 },
-		BlueMax = { delay = 0.5, len = 45, rad = 14, kb = 0.3, hit = 1, pull = true, pullDist = 8 },
+		LapseBlue = { delay = 0.7, len = 14, rad = 10, kb = 0.1, hit = 1, pull = true, pullDist = 6 },
+		BlueMax = { delay = 0.5, len = 45, rad = 14, kb = 0.1, hit = 1, pull = true, pullDist = 8 },
 		RedMax = { delay = 0.95, len = 160, rad = 8, kb = 3.5, hit = 4 },
-		HollowPurple = { delay = 2.69, speed = 190, startDist = 25, len = 380, rad = 9, kb = 4.5, hit = 4 },
+		HollowPurple = { delay = 2.69, speed = 190, startDist = 25, len = 380, rad = 9, kb = 9, hit = 4 },
 	} })
 end

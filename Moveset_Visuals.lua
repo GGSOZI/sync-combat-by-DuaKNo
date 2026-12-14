@@ -22,6 +22,7 @@ return function(E)
 	local PACKAGES = {
 		{ name = "Gojo", probe = "GojoBlueMax", url = BASE .. "Moveset_Gojo.lua" },
 		{ name = "Yuji", probe = "YujiBlackFlash", url = BASE .. "Moveset_Yuji.lua" },
+		{ name = "Yuji", probe = "__YujiDomain", url = BASE .. "Moveset_YujiDomain.lua" }, -- exact Yuji domain cinematic for Gojo / other viewers (skipped inside the Yuji script)
 		{ name = "Cyber", probe = "CyberViewer", url = BASE .. "Moveset_Cyber.lua" }, -- Cyberskeleton ghost viewer (its own animation format, so it is always loaded)
 		-- { name = "Hakari", probe = "HakariRush", url = BASE .. "Moveset_Hakari.lua" },
 	}
@@ -321,33 +322,6 @@ return function(E)
 			at(0.075, function() snd(7817341182, 3, dur + 1) end)
 			at(0.103, function() snd(3059775781, 0.6, 3) end)
 			at(2.981, function() snd(9120548819, 3, 4) end)
-			at(0.147, function() -- banner
-				if not near then return end
-				local g = Instance.new("ScreenGui")
-				g.Name = "YujiDomainBannerView"
-				g.ResetOnSpawn = false
-				g.DisplayOrder = 50
-				g.IgnoreGuiInset = true
-				local t = Instance.new("TextLabel")
-				t.AnchorPoint = Vector2.new(0.5, 0.5)
-				t.Position = UDim2.fromScale(0.5, 0.3)
-				t.Size = UDim2.fromScale(0.6, 0.1)
-				t.BackgroundTransparency = 1
-				t.Text = (atkPlr and atkPlr.DisplayName or "?") .. ": DOMAIN EXPANSION"
-				t.TextColor3 = Color3.new(1, 1, 1)
-				t.TextStrokeTransparency = 0
-				t.TextScaled = true
-				t.Font = Enum.Font.GothamBlack
-				t.TextTransparency = 1
-				t.TextStrokeTransparency = 1
-				t.Parent = g
-				g.Parent = guiParent()
-				TweenService:Create(t, TweenInfo.new(0.35), { TextTransparency = 0, TextStrokeTransparency = 0 }):Play()
-				task.delay(2.1, function()
-					pcall(function() TweenService:Create(t, TweenInfo.new(0.5), { TextTransparency = 1, TextStrokeTransparency = 1 }):Play() end)
-				end)
-				Debris:AddItem(g, 3)
-			end)
 			at(3.2, function() -- the dome (everybody sees it)
 				local d
 				local okm, mp = pcall(Instance.new, "MeshPart")
