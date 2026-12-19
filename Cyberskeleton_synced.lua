@@ -5041,7 +5041,7 @@ local shBase = setmetatable({}, { __mode = "k" })
 local function applyShoulder(sh)
 	if sh.me then
 		if meW and meW.Parent then
-			meW.C0 = CFrame.new(sh.pos) * CFrame.Angles(math.rad(sh.rot.X), math.rad(sh.rot.Y), math.rad(sh.rot.Z))
+			meW.C0 = CFrame.new(sh.pos) * CFrame.Angles(math.rad(sh.rot.X), math.rad(sh.rot.Y), math.rad(sh.rot.Z)) * (FXS.meRel or CF0)
 		end
 		return
 	end
@@ -5193,17 +5193,74 @@ end
 
 local function mountMe(c, root)
 	if not meOn then return end
-	if FXS.isR15 then
-		-- R15: nothing is ripped off, the whole body is hidden while the skeleton is on and comes back after
-		local hid = {}
+	-- the pilot parts follow the animated mech torso. if one of them became the root of the physics assembly, every move would push your
+	-- real body the other way (you sink into the floor), so the HumanoidRootPart is pinned as the root and the pilot parts weigh nothing
+	local restore = {}
+	local function setProp(o, prop, v)
+		local ok, old = pcall(function() return o[prop] end)
+		if not ok then return end
+		restore[#restore + 1] = { o, prop, old }
+		pcall(function() o[prop] = v end)
+	end
+	local function restoreAll()
+		for i = #restore, 1, -1 do
+			local r = restore[i]
+			pcall(function() r[1][r[2]] = r[3] end)
+		end
+		restore = {}
+	end
+	local function pinRoot()
+		setProp(root, "RootPriority", 127)
 		for _, d in ipairs(c:GetDescendants()) do
-			if (d:IsA("BasePart") or d:IsA("Decal") or d:IsA("Texture")) and d.Transparency < 1 and not (rig and d:IsDescendantOf(rig.model)) then
-				hid[#hid + 1] = { d, d.Transparency }
-				pcall(function() d.Transparency = 1 end)
+			if d:IsA("BasePart") and d ~= root then setProp(d, "Massless", true) end
+		end
+	end
+	if FXS.isR15 then
+		-- R15: arms and legs are hidden (not destroyed, so your outfit and the Animate script keep working), the head and torso stay
+		-- visible and sit inside the mech chest like the R6 pilot
+		local lower, upper, head = c:FindFirstChild("LowerTorso"), c:FindFirstChild("UpperTorso"), c:FindFirstChild("Head")
+		local rj = lower and lower:FindFirstChild("Root")
+		local rt = rig and rig.parts.Torso
+		if not (lower and upper and head and rj and rt) then return end
+		local limbs = {}
+		for _, n in ipairs({ "LeftUpperArm", "LeftLowerArm", "LeftHand", "RightUpperArm", "RightLowerArm", "RightHand",
+			"LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "RightUpperLeg", "RightLowerLeg", "RightFoot" }) do
+			local limb = c:FindFirstChild(n)
+			if limb and limb:IsA("BasePart") then
+				limbs[limb] = true
+				setProp(limb, "Transparency", 1)
 			end
 		end
+		for _, acc in ipairs(c:GetChildren()) do
+			if acc:IsA("Accessory") then
+				local handle = acc:FindFirstChild("Handle")
+				local aw = handle and handle:FindFirstChildWhichIsA("JointInstance")
+				local other = aw and ((aw.Part0 == handle) and aw.Part1 or aw.Part0)
+				if other and limbs[other] then setProp(handle, "Transparency", 1) end
+			end
+		end
+		pinRoot()
+		local rel = root.CFrame:ToObjectSpace(lower.CFrame)
+		FXS.meRel = rel
+		pcall(function() rj.Part1 = nil end)
+		setProp(lower, "CanCollide", false)
+		setProp(upper, "CanCollide", false)
+		setProp(head, "CanCollide", false)
+		local w = Instance.new("Weld")
+		w.Name = "MeWeld"
+		w.Part0 = rt
+		w.Part1 = lower
+		w.Parent = lower
+		meW = w
+		applyShoulder(SH.Me)
+		pcall(function() lower.CFrame = rt.CFrame * w.C0 end)
 		meUndo = function()
-			for _, h in ipairs(hid) do pcall(function() h[1].Transparency = h[2] end) end
+			restoreAll()
+			pcall(function() w:Destroy() end)
+			pcall(function() rj.Part1 = lower end)
+			pcall(function() lower.CFrame = root.CFrame * rel end)
+			FXS.meRel = nil
+			meW = nil
 		end
 		return
 	end
@@ -5211,6 +5268,7 @@ local function mountMe(c, root)
 	local rj = root:FindFirstChild("RootJoint")
 	local rt = rig and rig.parts.Torso
 	if not (torso and head and rj and rt) then return end
+	pinRoot()
 	for _, n in ipairs({ "Left Arm", "Right Arm", "Left Leg", "Right Leg" }) do
 		local limb = c:FindFirstChild(n)
 		if limb then pcall(function() limb:Destroy() end) end
@@ -5227,6 +5285,7 @@ local function mountMe(c, root)
 	meW = w
 	applyShoulder(SH.Me)
 	meUndo = function()
+		restoreAll()
 		pcall(function() torso.Transparency = torsoT end)
 		pcall(function() if hum and hipOrig then hum.HipHeight = hipOrig end end)
 		pcall(function() w:Destroy() end)
@@ -5557,8 +5616,9 @@ end
 
 doClear = function()
 	if clearBusy or not (char and hrp and hum and rig) then return end
-	if stage ~= "merged" and stage ~= "world" then return end
+	if stage ~= "merged" and stage ~= "world" and stage ~= "falling" then return end
 	clearBusy = true
+	FXS.cleared = true   -- no automatic respawn of the skeleton until you type !call
 	local was = stage
 	stage = "clearing"
 	introId = introId + 1
@@ -5604,7 +5664,8 @@ doClear = function()
 			if rig and alive then
 				FXS.explodeRig()
 				task.wait(2.2)
-				if alive and cleanup then cleanup() end
+				-- only the mech goes away: the script, the chat commands and the gui stay so !call can bring it back
+				if alive and not rig and FXS.softClear then FXS.softClear() end
 			end
 		end)
 		pcall(function() root.Anchored = false end)
@@ -6027,6 +6088,31 @@ local function attach(c)
 	buildBody(c, root)
 end
 
+-- !clear leaves only this part running: the mech is gone, your character is back to normal and the script waits for !call
+function FXS.softClear()
+	FXS.cleared = true
+	detach()
+	FXS.clearTools()
+	if FXS.restoreBackpackGui then pcall(FXS.restoreBackpackGui) end
+end
+
+-- !call: the Cyberskeleton falls from the sky again next to you
+function FXS.callBack()
+	if not alive or FXS.callBusy or rig then return end
+	FXS.callBusy = true
+	task.spawn(function()
+		local t0 = os.clock()
+		while clearBusy and os.clock() - t0 < 10 do task.wait(0.1) end   -- the old one is still blowing up
+		local c = lp.Character
+		if alive and not rig and c and c.Parent then
+			FXS.cleared = false
+			local ok, err = pcall(attach, c)
+			if not ok then lastErr = tostring(err) end
+		end
+		FXS.callBusy = false
+	end)
+end
+
 -- ===== main loop =====
 local function step(dt)
 	if not (char and char.Parent and hum and hum.Parent and hrp and hrp.Parent) then return end
@@ -6163,19 +6249,22 @@ do
 	if not ok or not gui.Parent then gui.Parent = lp:WaitForChild("PlayerGui") end
 end
 
--- chat command: !clear puts you down, gives your limbs back and blows the skeleton up
+-- chat commands: !clear puts you down, gives your limbs back and blows the skeleton up (the script keeps running)
+--                !call brings the skeleton back
 local function onChat(msg)
-	if type(msg) ~= "string" then return end
+	if type(msg) ~= "string" or not alive then return end
 	local m = string.lower((string.gsub(msg, "%s+", "")))
-	if m == "!clear" and alive then
-		if rig and (stage == "merged" or stage == "world") then doClear() elseif cleanup then cleanup() end
+	if m == "!clear" then
+		if rig and (stage == "merged" or stage == "world" or stage == "falling") then doClear() end
+	elseif m == "!call" then
+		FXS.callBack()
 	end
 end
-pcall(function() lp.Chatted:Connect(onChat) end)
+pcall(function() table.insert(conns, lp.Chatted:Connect(onChat)) end)
 pcall(function()
-	game:GetService("TextChatService").MessageReceived:Connect(function(m)
+	table.insert(conns, game:GetService("TextChatService").MessageReceived:Connect(function(m)
 		if m.TextSource and m.TextSource.UserId == lp.UserId then onChat(m.Text) end
-	end)
+	end))
 end)
 
 -- recorded beam effects (from the Recorder++ file, orange / white), used by the Heat beam ability
@@ -19261,6 +19350,98 @@ do
 end
 
 
+-- ===== first person: the camera goes to the mech's head and the mech body stays visible, so looking down shows it =====
+do
+	local fpShown, fpRig, fpParts = false, nil, {}
+	local function setHead(on)
+		for _, p in ipairs(fpParts) do pcall(function() p.LocalTransparencyModifier = 0 end) end
+		fpParts = {}
+		if on and rig then
+			local hd = rig.parts.Head
+			for _, e in pairs(bitList) do
+				if e.part and e.part.Parent and e.weld and e.weld.Part0 == hd then fpParts[#fpParts + 1] = e.part end
+			end
+			for _, p in ipairs(fpParts) do pcall(function() p.LocalTransparencyModifier = 1 end) end   -- the camera is inside the head: hide only those parts
+		end
+		fpShown, fpRig = on, on and rig or nil
+	end
+	local function fpStep()
+		local cam = workspace.CurrentCamera
+		local on = false
+		if alive and cam and rig and FXS.inMech() then
+			on = (cam.Focus.Position - cam.CFrame.Position).Magnitude < 1.2   -- zoomed all the way in = first person
+		end
+		if on ~= fpShown or (on and fpRig ~= rig) then setHead(on) end
+		if on then
+			local eye = (rig.parts.Head.CFrame * CFrame.new(0, 0.2, -0.9)).Position
+			cam.CFrame = CFrame.new(eye) * (cam.CFrame - cam.CFrame.Position)
+		end
+	end
+	pcall(function() RunService:UnbindFromRenderStep("CSFirstPerson") end)
+	RunService:BindToRenderStep("CSFirstPerson", Enum.RenderPriority.Camera.Value + 2, function()
+		local ok, err = pcall(fpStep)
+		if not ok then lastErr = tostring(err) end
+	end)
+end
+
+-- ===== ability bar: the default hotbar only fits 3 tools on small screens, this one always shows every ability =====
+do
+	local UIS = game:GetService("UserInputService")
+	local StarterGui = game:GetService("StarterGui")
+	local n = #FXS.ABIL
+	local BW, BH, GAP = 58, 50, 6
+	local bar = mk("Frame", { Name = "AbilityBar", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -10),
+		Size = UDim2.fromOffset(n * BW + (n - 1) * GAP, BH), BackgroundTransparency = 1, Visible = false }, gui)
+	mk("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, GAP), SortOrder = Enum.SortOrder.LayoutOrder,
+		HorizontalAlignment = Enum.HorizontalAlignment.Center }, bar)
+	local sc = mk("UIScale", { Scale = 1 }, bar)
+	for i, a in ipairs(FXS.ABIL) do
+		local b = mk("TextButton", { Name = a.key, LayoutOrder = i, Size = UDim2.fromOffset(BW, BH), BackgroundColor3 = Color3.fromRGB(30, 30, 34),
+			BackgroundTransparency = 0.2, BorderSizePixel = 0, Text = "", AutoButtonColor = true }, bar)
+		mk("UICorner", { CornerRadius = UDim.new(0, 6) }, b)
+		mk("UIStroke", { Color = Color3.fromRGB(90, 90, 100), Thickness = 1 }, b)
+		mk("TextLabel", { Size = UDim2.new(1, -8, 0, 12), Position = UDim2.fromOffset(4, 2), BackgroundTransparency = 1, Text = a.bind.Name,
+			TextColor3 = Color3.fromRGB(150, 150, 160), TextSize = 10, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left }, b)
+		local lbl = mk("TextLabel", { Size = UDim2.new(1, -4, 0, 28), Position = UDim2.new(0, 2, 1, -30), BackgroundTransparency = 1, Text = a.name,
+			TextColor3 = Color3.fromRGB(235, 235, 235), TextScaled = true, TextWrapped = true, Font = Enum.Font.GothamMedium }, b)
+		mk("UITextSizeConstraint", { MaxTextSize = 12, MinTextSize = 7 }, lbl)
+		local last = 0
+		b.Activated:Connect(function()
+			if os.clock() - last < 0.3 or not FXS.canAct() then return end
+			last = os.clock()
+			local ok, err = pcall(a.run)
+			if not ok then lastErr = tostring(err) end
+		end)
+	end
+	local function smallScreen()
+		local cam = workspace.CurrentCamera
+		local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+		sc.Scale = math.clamp((vp.X - 300) / (n * BW + (n - 1) * GAP), 0.6, 1.15)
+		return vp.X < 1000 or (UIS.TouchEnabled and not UIS.KeyboardEnabled)
+	end
+	-- while the bar is up the default hotbar is hidden (it would sit on top of it), and it comes back as soon as you are out of the mech
+	function FXS.restoreBackpackGui()
+		if not FXS.bpHidden then return end
+		FXS.bpHidden = false
+		if FXS.bpWas ~= false then pcall(function() StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, true) end) end
+	end
+	local acc = 0
+	table.insert(conns, RunService.Heartbeat:Connect(function(dt)
+		acc = acc + dt
+		if acc < 0.2 then return end
+		acc = 0
+		local want = FXS.inMech() and smallScreen()
+		if bar.Visible ~= want then bar.Visible = want end
+		if want and not FXS.bpHidden then
+			FXS.bpHidden = true
+			pcall(function() FXS.bpWas = StarterGui:GetCoreGuiEnabled(Enum.CoreGuiType.Backpack) end)
+			pcall(function() StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false) end)
+		elseif not want and FXS.bpHidden then
+			FXS.restoreBackpackGui()
+		end
+	end))
+end
+
 -- ===== start / cleanup =====
 cleanup = function()
 	alive = false
@@ -19270,6 +19451,8 @@ cleanup = function()
 	detach()
 	FXS.clearTools()
 	FXS.psyClear()
+	pcall(function() RunService:UnbindFromRenderStep("CSFirstPerson") end)
+	if FXS.restoreBackpackGui then pcall(FXS.restoreBackpackGui) end
 	if FXS.netStop then FXS.netStop() end
 	if gui then pcall(function() gui:Destroy() end) end
 	env.CyberBodyCleanup = nil
@@ -19284,7 +19467,10 @@ table.insert(conns, UserInputService.InputEnded:Connect(function(i)
 	if i.KeyCode == Enum.KeyCode.LeftShift or i.KeyCode == Enum.KeyCode.RightShift then shiftDown = false end
 end))
 table.insert(conns, RunService.RenderStepped:Connect(safeStep))
-table.insert(conns, lp.CharacterAdded:Connect(function(c) task.spawn(function() attach(c) FXS.giveTools() end) end))
+table.insert(conns, lp.CharacterAdded:Connect(function(c)
+	if FXS.cleared then return end   -- after !clear the skeleton only comes back with !call
+	task.spawn(function() attach(c) FXS.giveTools() end)
+end))
 if lp.Character then task.spawn(function() attach(lp.Character) FXS.giveTools() end) end
 
 task.spawn(function()
@@ -19300,7 +19486,7 @@ end)
 
 -- ===== chat hint on execute =====
 task.spawn(function()
-	local text = "Type !clear to untransform"
+	local text = "Type !clear to untransform and !call to call the Cyberskeleton back"
 	local ok = pcall(function()
 		local channels = game:GetService("TextChatService"):WaitForChild("TextChannels", 3)
 		channels:WaitForChild("RBXGeneral", 3):DisplaySystemMessage('<font color="#32E664">' .. text .. '</font>')
@@ -19310,4 +19496,23 @@ task.spawn(function()
 			game:GetService("StarterGui"):SetCore("ChatMakeSystemMessage", { Text = text, Color = Color3.fromRGB(50, 230, 100) })
 		end)
 	end
+end)
+
+-- credits: 3 Roblox notifications (the 1st with DuaKNo's face)
+task.spawn(function()
+	local StarterGui = game:GetService("StarterGui")
+	local id
+	pcall(function() id = Players:GetUserIdFromNameAsync("DuaKNo") end)
+	local icon = id and ("rbxthumb://type=AvatarHeadShot&id=" .. id .. "&w=150&h=150") or nil
+	local function send(title, text, withIcon)
+		local d = { Title = title, Text = text, Duration = 4 }
+		if withIcon and icon then d.Icon = icon end
+		for _ = 1, 10 do
+			if pcall(function() StarterGui:SetCore("SendNotification", d) end) then return end
+			task.wait(0.2)
+		end
+	end
+	task.spawn(send, "Cyberskeleton mech", "By DuaKNo", true)
+	task.spawn(send, "Follow on Instagram", "me_duakno", false)
+	task.spawn(send, "Join Discord server for more", "discord.gg/empgqd5qpq", false)
 end)
