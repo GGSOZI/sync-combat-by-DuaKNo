@@ -19374,7 +19374,11 @@ do
 		if on ~= fpShown or (on and fpRig ~= rig) then setHead(on) end
 		if on then
 			local eye = (rig.parts.Head.CFrame * CFrame.new(0, 0.2, -0.9)).Position
-			cam.CFrame = CFrame.new(eye) * (cam.CFrame - cam.CFrame.Position)
+			local rot = cam.CFrame - cam.CFrame.Position
+			cam.CFrame = CFrame.new(eye) * rot
+			-- the Focus has to stay right in front of the moved camera: if it stays on your real head, the character keeps turning
+			-- toward "camera -> focus" while the eye moves around with that turn, and that loop is the spinning in first person
+			cam.Focus = CFrame.new(eye + rot.LookVector * 0.5)
 		end
 	end
 	pcall(function() RunService:UnbindFromRenderStep("CSFirstPerson") end)
