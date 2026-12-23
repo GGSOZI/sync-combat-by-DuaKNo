@@ -5177,6 +5177,8 @@ local function buildPiece(p)
 	built[p.name] = { part = part, model = model, weld = w }
 end
 
+FXS.GREEN = Color3.fromRGB(30, 190, 85)
+FXS.GREEN_MESH = { ["rbxassetid://99052032101745"] = true }
 -- builds one bit / black part from a BITS row; idx is its key in bitList (a number, or "D1".. for duplicates)
 local function buildBit(idx, b)
 	local limb = rig and rig.parts[b[1]]
@@ -5188,6 +5190,7 @@ local function buildBit(idx, b)
 	if b[2] == "Cylinder" then part.Shape = Enum.PartType.Cylinder end
 	local mesh
 	if b[7] then mesh = fileMesh(part, b[7][1], b[7][3] or "", V3(unpack(b[7][2])) * S) end
+	if b[7] and FXS.GREEN_MESH[b[7][1]] then part.Color = FXS.GREEN end   -- the two pistons beside the neck
 	bitList[idx] = { part = part, weld = w, c0 = c0, baseC0 = c0, size = part.Size, mesh = mesh, meshScale = mesh and mesh.Scale }
 end
 
@@ -5679,6 +5682,107 @@ local function updateTransformBtn()
 	if transformPrompt then pcall(function() transformPrompt.Enabled = (stage == "world") end) end
 end
 
+-- Anti gravity float: NPCs + loose parts around a point lose their weight until release() is called
+FXS.FLOAT_RADIUS = 90
+function FXS.newFloat()
+	local players = game:GetService("Players")
+	local forces, hums, seen, seenHum = {}, {}, {}, {}
+	local function add(center)
+		pcall(function() if sethiddenproperty then sethiddenproperty(lp, "SimulationRadius", math.huge) end end)
+		local params = OverlapParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = { char, rig and rig.model }
+		params.MaxParts = 200
+		for _, part in ipairs(workspace:GetPartBoundsInRadius(center, FXS.FLOAT_RADIUS, params)) do
+			local model = part:FindFirstAncestorOfClass("Model")
+			if not seen[part] and not part.Anchored and part.Size.Magnitude < 200 and part.Size.Magnitude > 0.6
+				and not (model and players:GetPlayerFromCharacter(model)) then
+				seen[part] = true
+				local at = Instance.new("Attachment")
+				at.Parent = part
+				local vf = Instance.new("VectorForce")
+				vf.Name = "CSFloat"
+				vf.Attachment0 = at
+				vf.RelativeTo = Enum.ActuatorRelativeTo.World
+				vf.ApplyAtCenterOfMass = true
+				vf.Force = Vector3.new(0, part.Mass * workspace.Gravity * 1.004, 0)
+				vf.Parent = part
+				forces[#forces + 1] = vf
+				forces[#forces + 1] = at
+				pcall(function() part.AssemblyLinearVelocity = part.AssemblyLinearVelocity * 0.3 + Vector3.new(0, 2 + math.random() * 2, 0) end)
+				local h = model and model:FindFirstChildOfClass("Humanoid")
+				if h and not seenHum[h] then
+					seenHum[h] = true
+					hums[#hums + 1] = { h, h.PlatformStand }
+					h.PlatformStand = true
+				end
+			end
+		end
+	end
+	local function release()
+		for _, o in ipairs(forces) do pcall(function() o:Destroy() end) end
+		for _, n in ipairs(hums) do pcall(function() n[1].PlatformStand = n[2] end) end
+		forces, hums, seen, seenHum = {}, {}, {}, {}
+	end
+	return add, release
+end
+
+-- Sandevistan slow motion: NPC walking, jumping, falling and animations crawl; step() every frame, stop() restores
+FXS.SLOW = 0.08   -- 0.08 = NPCs move at 8% speed
+function FXS.newSlow()
+	local players = game:GetService("Players")
+	local list, seen = {}, {}
+	local function scan(center, radius)
+		pcall(function() if sethiddenproperty then sethiddenproperty(lp, "SimulationRadius", math.huge) end end)
+		local params = OverlapParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = { char, rig and rig.model }
+		params.MaxParts = 400
+		for _, part in ipairs(workspace:GetPartBoundsInRadius(center, radius, params)) do
+			local model = part:FindFirstAncestorOfClass("Model")
+			local h = model and model:FindFirstChildOfClass("Humanoid")
+			if h and not seen[h] and not players:GetPlayerFromCharacter(model) then
+				seen[h] = true
+				list[#list + 1] = { h = h, walk = h.WalkSpeed, jp = h.JumpPower, jh = h.JumpHeight, tracks = {} }
+			end
+		end
+	end
+	local function step()
+		for _, n in ipairs(list) do
+			pcall(function()
+				local h = n.h
+				if n.set and math.abs(h.WalkSpeed - n.set) > 0.01 then n.walk = h.WalkSpeed end   -- the NPC's own script changed it
+				h.WalkSpeed = n.walk * FXS.SLOW
+				n.set = h.WalkSpeed
+				h.JumpPower = n.jp * FXS.SLOW
+				h.JumpHeight = n.jh * FXS.SLOW
+				local animator = h:FindFirstChildOfClass("Animator")
+				for _, tr in ipairs((animator or h):GetPlayingAnimationTracks()) do
+					if not n.tracks[tr] then n.tracks[tr] = tr.Speed end
+					tr:AdjustSpeed(n.tracks[tr] * FXS.SLOW)
+				end
+				local root = h.RootPart
+				if root and not root.Anchored then
+					local v = root.AssemblyLinearVelocity
+					local flat = Vector3.new(v.X, 0, v.Z)
+					local max = math.max(n.walk, 8) * FXS.SLOW
+					if flat.Magnitude > max then flat = flat.Unit * max end
+					root.AssemblyLinearVelocity = flat + Vector3.new(0, math.clamp(v.Y, -4, 4), 0)
+					root.AssemblyAngularVelocity = root.AssemblyAngularVelocity * FXS.SLOW
+				end
+			end)
+		end
+	end
+	local function stop()
+		for _, n in ipairs(list) do
+			pcall(function() n.h.WalkSpeed, n.h.JumpPower, n.h.JumpHeight = n.walk, n.jp, n.jh end)
+			for tr, sp in pairs(n.tracks) do pcall(function() tr:AdjustSpeed(sp) end) end
+		end
+		list, seen = {}, {}
+	end
+	return scan, step, stop
+end
+
 -- ===== ability: Anti gravity =====
 -- plays the pose on repeat, rises smoothly, glides forward, then comes down playing Drop B. it lasts as long as the long pose sound.
 local agBusy = false
@@ -5694,6 +5798,7 @@ local function antiGravity()
 	local moveRig = (stage == "world")            -- the skeleton is standing alone: it flies by itself, otherwise it carries you
 	local mover = moveRig and rig.parts.Root or hrp
 	task.spawn(function()
+		local floatAdd, floatRelease = FXS.newFloat()
 		local ok, err = pcall(function()
 			local startCF = mover.CFrame
 			local look = startCF.LookVector
@@ -5732,10 +5837,14 @@ local function antiGravity()
 			pcall(spawnFx, { fx = "Shock", ground = true, life = 3 })
 			pcall(spawnFx, { fx = "Charge", limb = "Torso", off = Vector3.new(0, 1, -2) })
 			local rotBase = startCF - startCF.Position
-			local t0, dropped = os.clock(), false
+			local t0, dropped, nextScan = os.clock(), false, 0
 			while alive and rig and mover.Parent do
 				rs.Heartbeat:Wait()
 				local t = os.clock() - t0
+				if t >= nextScan and t < T - tDown then
+					nextScan = t + 0.5
+					floatAdd(mover.Position)
+				end
 				local pos, pitch
 				if t < tUp then
 					pos = startCF.Position + Vector3.new(0, H * FXS.agEase(t / tUp), 0)
@@ -5747,6 +5856,7 @@ local function antiGravity()
 				else
 					if not dropped then
 						dropped = true
+						floatRelease()   -- the mech comes down, everything else does too
 						playAction(AG_DROPB, { name = "anti gravity drop" })
 					end
 					pos = topPos:Lerp(endPos, FXS.agEase(math.min(1, (t - tUp - tFwd) / tDown)))
@@ -5760,6 +5870,7 @@ local function antiGravity()
 				if alive and rig then FXS.hurtRadius(endPos, 40, 60, 50) if FXS.netBlast then FXS.netBlast(40) end end
 			end
 		end)
+		floatRelease()
 		if not moveRig then pcall(function() hrp.Anchored = false end) end
 		agBusy = false
 		if not ok then lastErr = tostring(err) end
@@ -5767,8 +5878,7 @@ local function antiGravity()
 end
 
 -- ===== ability: Sandevistan =====
--- afterimages of the skeleton + a colour grade while it is on. NPCs and unanchored parts around you lose their gravity, float up and drift,
--- and everything goes back to normal when it ends.
+-- afterimages of the skeleton + a colour grade while it is on. time crawls for the NPCs around you.
 local sandBusy = false
 local SAND_TIME, SAND_RADIUS, SAND_SPEED = 7, 90, 4
 
@@ -5781,14 +5891,15 @@ local function sandevistan()
 		local ts = game:GetService("TweenService")
 		local lighting = game:GetService("Lighting")
 		local players = game:GetService("Players")
-		local floating, npcs, ghosts = {}, {}, {}
+		local ghosts = {}
+		local slowScan, slowStep, slowStop = FXS.newSlow()
 		local cc = nil
 		local cam = workspace.CurrentCamera
 		local fov0 = cam and cam.FieldOfView
 		local walk0 = hum.WalkSpeed
 		local rp = rig.parts.Root
 		local ok, err = pcall(function()
-			local function simTrick()   -- network ownership / simulation radius trick, so the floating parts are simulated by you
+			local function simTrick()   -- network ownership / simulation radius trick, so nearby NPCs are simulated by you
 				pcall(function() if sethiddenproperty then sethiddenproperty(lp, "SimulationRadius", math.huge) end end)
 				pcall(function() lp.MaximumSimulationRadius = math.huge end)
 			end
@@ -5808,47 +5919,16 @@ local function sandevistan()
 			pcall(spawnFx, { fx = "Flash", limb = "Torso", off = Vector3.new(0, 1, -3) })
 			pcall(spawnFx, { fx = "Aura", limb = "Torso", life = SAND_TIME })
 
-			-- NPCs + unanchored parts near the skeleton lose their gravity and start floating
-			local params = OverlapParams.new()
-			params.FilterType = Enum.RaycastFilterType.Exclude
-			params.FilterDescendantsInstances = { char, rig.model }
-			params.MaxParts = 150
-			local g = workspace.Gravity
-			local seenHum = {}
-			for _, part in ipairs(workspace:GetPartBoundsInRadius(rp.Position, SAND_RADIUS, params)) do
-				if part:IsA("BasePart") and not part.Anchored and part.Parent and part.Size.Magnitude < 200 and part.Size.Magnitude > 0.6 then
-					local model = part:FindFirstAncestorOfClass("Model")
-					if not (model and players:GetPlayerFromCharacter(model)) then
-						local at = Instance.new("Attachment")
-						at.Name = "CSFloatAtt"
-						at.Parent = part
-						local vf = Instance.new("VectorForce")
-						vf.Name = "CSFloat"
-						vf.Attachment0 = at
-						vf.RelativeTo = Enum.ActuatorRelativeTo.World
-						vf.ApplyAtCenterOfMass = true
-						vf.Force = Vector3.new(0, part.Mass * g * 1.004, 0)   -- cancels gravity, a tiny bit extra so they hover and drift up very slowly
-						vf.Parent = part
-						floating[#floating + 1] = { at, vf }
-						pcall(function()
-							part.AssemblyLinearVelocity = part.AssemblyLinearVelocity * 0.3 + Vector3.new((math.random() - 0.5) * 1.5, 0.5 + math.random() * 1.5, (math.random() - 0.5) * 1.5)
-							part.AssemblyAngularVelocity = Vector3.new((math.random() - 0.5) * 0.5, (math.random() - 0.5) * 0.5, (math.random() - 0.5) * 0.5)
-						end)
-						local h = model and model:FindFirstChildOfClass("Humanoid")
-						if h and not seenHum[h] then
-							seenHum[h] = true
-							npcs[#npcs + 1] = { h, h.PlatformStand }
-							h.PlatformStand = true
-						end
-					end
-				end
-			end
-
-			local t0, nextGhost, nextFx, nextSim, flip = os.clock(), 0, 0.5, 1, false
+			local t0, nextGhost, nextFx, nextSim, flip, nextScan = os.clock(), 0, 0.5, 1, false, 0
 			while alive and rig and os.clock() - t0 < SAND_TIME do
 				rs.Heartbeat:Wait()
 				local t = os.clock() - t0
-				if t >= nextGhost and #ghosts < 6 then   -- an afterimage of the black parts, alternating red / cyan
+				if t >= nextScan then
+					nextScan = t + 0.5
+					slowScan(rp.Position, SAND_RADIUS)
+				end
+				slowStep()
+				if t >= nextGhost and #ghosts < 6 then   -- an afterimage of the black parts, red, fading to green
 					nextGhost = t + 0.1
 					flip = not flip
 					local col = Color3.fromRGB(255, 40, 70)   -- new afterimages are red
@@ -5884,7 +5964,7 @@ local function sandevistan()
 					else
 						for _, c in ipairs(gh.parts) do
 							c.Transparency = 0.35 + 0.65 * a
-							c.Color = Color3.fromRGB(255, 40, 70):Lerp(Color3.fromRGB(50, 110, 255), math.min(1, a * 1.4))   -- old ones slowly turn blue
+							c.Color = Color3.fromRGB(255, 40, 70):Lerp(Color3.fromRGB(50, 230, 100), math.min(1, a * 1.4))   -- old ones slowly turn green
 						end
 					end
 				end
@@ -5902,11 +5982,7 @@ local function sandevistan()
 			pcall(spawnFx, { fx = "Wind", ground = true, life = 3 })
 		end)
 		-- everything back to normal
-		for _, f in ipairs(floating) do
-			pcall(function() f[2]:Destroy() end)
-			pcall(function() f[1]:Destroy() end)
-		end
-		for _, n in ipairs(npcs) do pcall(function() n[1].PlatformStand = n[2] end) end
+		slowStop()
 		for _, gh in ipairs(ghosts) do
 			for _, c in ipairs(gh.parts) do pcall(function() c:Destroy() end) end
 		end
@@ -6233,7 +6309,7 @@ end
 -- ===== gui =====
 local COL_BG = Color3.fromRGB(24, 24, 28)
 local COL_BTN = Color3.fromRGB(45, 45, 52)
-local COL_ON = Color3.fromRGB(70, 110, 200)
+local COL_ON = Color3.fromRGB(45, 150, 80)
 local COL_TXT = Color3.fromRGB(235, 235, 235)
 
 local function mk(class, props, parent)
@@ -14471,8 +14547,8 @@ do
 	local V2 = Vector2.new
 	local S, PSY = FXS.psyS, FXS.PSY
 	local P = {
-		blue = Color3.fromRGB(40, 130, 255), crimson = Color3.fromRGB(235, 40, 72), hot = Color3.fromRGB(255, 80, 96), text = Color3.fromRGB(225, 240, 255),
-		dim = Color3.fromRGB(90, 160, 120), off = Color3.fromRGB(20, 34, 44), liquid = Color3.fromRGB(50, 230, 100), cyan = Color3.fromRGB(40, 150, 255),
+		blue = Color3.fromRGB(40, 200, 90), crimson = Color3.fromRGB(235, 40, 72), hot = Color3.fromRGB(255, 80, 96), text = Color3.fromRGB(225, 240, 255),
+		dim = Color3.fromRGB(90, 160, 120), off = Color3.fromRGB(20, 34, 44), liquid = Color3.fromRGB(50, 230, 100), cyan = Color3.fromRGB(80, 255, 140),
 	}
 
 	-- ================= neck injectors on the skeleton =================
@@ -14487,17 +14563,42 @@ do
 		if shape then p.Shape = shape end
 		return p
 	end
+	local UP = CFrame.Angles(0, 0, math.pi / 2)   -- cylinder axis (local X) pointing up
 	local function newVial(parent)
-		local v = { pos = Vector3.zero }
-		v.part = part(Vector3.new(2.1, 0.7, 0.7), P.liquid, Enum.Material.Neon, 0.2, Enum.PartType.Cylinder)
+		local v = { pos = Vector3.zero, fill = 1, bits = {} }
+		local cyl = Enum.PartType.Cylinder
+		v.part = part(Vector3.new(1.7, 0.62, 0.62), Color3.fromRGB(190, 255, 215), Enum.Material.Glass, 0.65, cyl)
 		v.part.Name = "Immunoblocker"
+		local function add(name, len, dia, x, col, mat)
+			local p = part(Vector3.new(len, dia, dia), col, mat, 0, cyl)
+			p.Name = name
+			p.Parent = v.part
+			v.bits[name] = { p = p, off = CFrame.new(x, 0, 0), len = len }
+		end
+		local steel, dark = Color3.fromRGB(150, 155, 160), Color3.fromRGB(28, 28, 32)
+		add("Liquid", 1.6, 0.48, 0, P.liquid, Enum.Material.Neon)
+		add("TopCap", 0.22, 0.72, 0.96, dark, Enum.Material.Metal)
+		add("Plunger", 0.25, 0.3, 1.19, steel, Enum.Material.Metal)
+		add("Button", 0.12, 0.52, 1.37, P.liquid, Enum.Material.SmoothPlastic)
+		add("Band", 0.16, 0.68, 0.45, dark, Enum.Material.Metal)
+		add("Collar", 0.22, 0.72, -0.96, steel, Enum.Material.Metal)
+		add("Needle", 0.45, 0.08, -1.29, steel, Enum.Material.Metal)
 		v.part.Parent = parent
 		return v
+	end
+	local function placeVial(v, cf)
+		v.part.CFrame = cf
+		local l = v.bits.Liquid
+		local len = math.max(0.05, l.len * v.fill)
+		l.p.Size = Vector3.new(len, 0.48, 0.48)
+		l.off = CFrame.new((len - l.len) / 2, 0, 0)   -- the dose drains toward the needle
+		for _, b in pairs(v.bits) do b.p.CFrame = cf * b.off end
 	end
 	local function clearBuilt()
 		for _, s in ipairs(slots) do
 			pcall(function() s.house:Destroy() end)
 			pcall(function() s.cap:Destroy() end)
+			pcall(function() s.plate:Destroy() end)
 			if s.vial then pcall(function() s.vial.part:Destroy() end) end
 		end
 		slots = {}
@@ -14511,10 +14612,12 @@ do
 		for i, side in ipairs({ -1, 1 }) do
 			local s = { side = side }
 			s.base = CFrame.new(side * 1.55, 2.55, 0.25) * CFrame.Angles(0, 0, -side * math.rad(12))
-			s.house = part(Vector3.new(1.1, 2.4, 1.1), Color3.fromRGB(22, 22, 28), Enum.Material.Metal, 0)
+			s.house = part(Vector3.new(1.0, 0.6, 1.0), Color3.fromRGB(22, 22, 28), Enum.Material.Metal, 0)
 			s.house.Name = "InjectorHousing"
 			s.house.Parent = workspace
-			s.cap = part(Vector3.new(1.0, 0.3, 1.0), Color3.fromRGB(30, 70, 140), Enum.Material.Metal, 0)
+			s.plate = part(Vector3.new(0.5, 2.3, 0.2), Color3.fromRGB(22, 22, 28), Enum.Material.Metal, 0)
+			s.plate.Parent = workspace
+			s.cap = part(Vector3.new(1.08, 0.14, 1.08), Color3.fromRGB(30, 190, 85), Enum.Material.Neon, 0)
 			s.cap.Name = "InjectorCap"
 			s.cap.Parent = workspace
 			if S.loaded >= i then s.vial = newVial(workspace) end
@@ -14527,8 +14630,9 @@ do
 		if not torso then return end
 		for _, s in ipairs(slots) do
 			local base = torso.CFrame * s.base
-			s.house.CFrame = base
-			s.cap.CFrame = base * CFrame.new(0, 1.3, 0)
+			s.house.CFrame = base * CFrame.new(0, -1.45, 0)
+			s.plate.CFrame = base * CFrame.new(0, 0, 0.55)
+			s.cap.CFrame = base * CFrame.new(0, -1.1, 0)
 			local v = s.vial
 			if v and v.part then
 				if v.anim then
@@ -14536,7 +14640,7 @@ do
 					v.pos = v.anim.from:Lerp(v.anim.to, ease(a))
 					if a >= 1 then v.anim = nil end
 				end
-				v.part.CFrame = base * CFrame.new(v.pos) * CFrame.Angles(0, 0, math.pi / 2)
+				placeVial(v, base * CFrame.new(v.pos) * UP)
 			end
 		end
 	end
@@ -14546,9 +14650,12 @@ do
 		s.vial = nil
 		local p = v.part
 		pcall(function()
-			p.Color = Color3.fromRGB(40, 80, 60)
-			p.Material = Enum.Material.Glass
-			p.Transparency = 0.3
+			for _, b in pairs(v.bits) do
+				local weld = Instance.new("Weld")
+				weld.Part0, weld.Part1, weld.C0 = p, b.p, b.off
+				weld.Parent = b.p
+				b.p.Anchored = false
+			end
 			local torso = rig.parts.Torso
 			p.Anchored = false
 			p.Massless = false
@@ -14583,13 +14690,13 @@ do
 					TS:Create(cc, TweenInfo.new(0.6), { Brightness = 0, Saturation = 0 }):Play()
 					task.delay(0.7, function() pcall(function() cc:Destroy() end) end)
 				end)
-				for _, s in ipairs(slots) do
-					if s.vial then pcall(function() s.vial.part.Color = Color3.fromRGB(45, 90, 65) s.vial.part.Material = Enum.Material.Glass end) end
-				end
 				local from = S.meter
 				local to = (n >= 2) and 0 or 50
 				for k = 1, 16 do
 					S.meter = from + (to - from) * ease(k / 16)
+					for _, s in ipairs(slots) do
+						if s.vial then s.vial.fill = 1 - k / 16 end
+					end
 					task.wait(0.05)
 				end
 				FXS.snd("sparks", 1.2, 1)
@@ -18767,7 +18874,7 @@ function FXS.ghostSand(g, now)
 		else
 			for _, cl in ipairs(a.parts) do
 				cl.Transparency = 0.35 + 0.65 * k
-				cl.Color = Color3.fromRGB(255, 40, 70):Lerp(Color3.fromRGB(50, 110, 255), math.min(1, k * 1.4))
+				cl.Color = Color3.fromRGB(255, 40, 70):Lerp(Color3.fromRGB(50, 230, 100), math.min(1, k * 1.4))
 			end
 		end
 	end
